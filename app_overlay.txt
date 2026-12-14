@@ -1,0 +1,124 @@
+// #include <dt-bindings/adc/adc.h>
+// #include <dt-bindings/adc/nrf-saadc.h>
+// #include <zephyr/dt-bindings/sensor/tmag5273.h>
+
+/ {
+	aliases {
+		btn1 = &button0;
+		ledgn = &led0;
+		ledrt = &led1;
+		accupin = &led2;
+	};
+};
+
+&i2c2 {
+	status = "okay";
+	clock-frequency = <I2C_BITRATE_FAST>;
+
+	// 1. LSM6DSOX 6-Achsen IMU (Beschleunigung & Gyroskop)
+	lsm6dso_sensor: lsm6dso@6a {
+		compatible = "st,lsm6dso";
+		reg = <0x6a>;                          // I2C-Adresse: 0x6A
+		label = "LSM6DSOX";
+		irq-gpios = <&gpio0 21 GPIO_PULL_DOWN>; // WAKEUP-INTERRUPT: Weckt nRF9151 bei Bewegung
+		zephyr,deferred-init;
+	};
+
+	tmag5273_sensor: tmag5273@35 {
+		compatible = "ti,tmag5273";
+		reg = <0x35>;                          // I2C-Adresse: 0x35
+		label = "TMAG5273";
+		status = "okay";
+		zephyr,deferred-init;
+	};
+};
+
+&adc {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	// Kanal 0 für Batteriemessung über Spannungsteiler
+	akku_adc: channel@7 {
+		reg = <7>;
+		zephyr,gain = "ADC_GAIN_1_4";               // 1/4 Abschwächung für 0..2.4V Messbereich VDD + 0,3V = 3,6V maximal
+		zephyr,reference = "ADC_REF_INTERNAL";      // Interne 0.6V Referenzspannung
+		// Messbereich ADC = Vref/Gain = 0.6V / (1/4) = 2.4V
+		// 12-Bit Auflösung: 0..4095 => Schrittweite = 2.4V / 4095 ≈ 0.000585V (≈ 0.59mV)
+		// Spannungsteiler: R1 = 68k, R2 = 100k => Vout = Vin * (R2 / (R1 + R2)) = Vin * (100k / 168k) ≈ Vin * 0.5952
+		// Max Spannung regler = 3.78V => Vout = 3.78V * 0.5952 ≈ 2.25V < 2.4V (ADC Messbereich passt)
+		zephyr,acquisition-time = <ADC_ACQ_TIME(ADC_ACQ_TIME_MICROSECONDS,20)>;
+		zephyr,input-positive = <NRF_SAADC_AIN7>;   // Analoger Pin AIN2 (P0.14 auf nRF9151)
+		zephyr,resolution = <12>;                   // 12-Bit Auflösung (0..4095)
+	};
+};
+
+/ {
+	zephyr,user {
+		io-channels = <&adc 7>;
+	};
+};
+
+&i2c2_default {
+	group1 {
+		psels = <NRF_PSEL(TWIM_SDA, 0, 13)>;
+		bias-pull-up;
+	};
+};
+
+&i2c2_default {
+	group2 {
+		psels = <NRF_PSEL(TWIM_SCL, 0, 12)>;
+		bias-pull-up;
+	};
+};
+
+&spi3 {
+	status = "disabled";
+};
+
+&uart0_default {
+	group1 {
+		psels = <NRF_PSEL(UART_TX, 0, 27)>;
+	};
+};
+
+&uart0_sleep {
+	group1 {
+		psels = <NRF_PSEL(UART_RX, 0, 26)>;
+	};
+};
+
+&i2c2_sleep {
+	group1 {
+		psels = <NRF_PSEL(TWIM_SCL, 0, 12)>, <NRF_PSEL(TWIM_SDA, 0, 13)>;
+	};
+};
+
+&pwm0 {
+	status = "disabled";
+};
+
+&uart0_default {
+	group2 {
+		psels = <NRF_PSEL(UART_RX, 0, 26)>;
+	};
+};
+
+&uart1_sleep {
+	group1 {
+		psels = <NRF_PSEL(UART_TX, 0, 29)>, <NRF_PSEL(UART_RX, 0, 28)>;
+	};
+};
+
+&uart1_default {
+	group2 {
+		psels = <NRF_PSEL(UART_RX, 0, 28)>;
+	};
+};
+
+&uart1_default {
+	group1 {
+		psels = <NRF_PSEL(UART_TX, 0, 29)>;
+	};
+};
