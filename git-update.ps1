@@ -26,14 +26,14 @@ if ([string]::IsNullOrWhiteSpace($reason)) {
 git add .
 git commit -m $reason
 if ($LASTEXITCODE -ne 0) {
-    [Microsoft.VisualBasic.Interaction]::MsgBox("Fehler bei git commit. Details stehen im Terminal.", "Fehler", "Git Update") | Out-Null
+    [Microsoft.VisualBasic.Interaction]::MsgBox("Fehler bei git commit. Details stehen im Terminal.", "Critical", "Git Update") | Out-Null
     exit 1
 }
 
 git push
 if ($LASTEXITCODE -ne 0) {
-    [Microsoft.VisualBasic.Interaction]::MsgBox("Commit lokal erstellt, aber git push ist fehlgeschlagen. Details stehen im Terminal.", "Warnung", "Git Update") | Out-Null
+    [Microsoft.VisualBasic.Interaction]::MsgBox("Commit lokal erstellt, aber git push ist fehlgeschlagen. Details stehen im Terminal.", "Exclamation", "Git Update") | Out-Null
     exit 1
 }
 
-[Microsoft.VisualBasic.Interaction]::MsgBox("Erfolgreich auf GitHub hochgeladen:`n`"$reason`"", "Fertig", "Git Update") | Out-Null
+[Microsoft.VisualBasic.Interaction]::MsgBox("Erfolgreich auf GitHub hochgeladen:`n`"$reason`"", "Information", "Git Update") | Out-Null
