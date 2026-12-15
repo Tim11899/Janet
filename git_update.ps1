@@ -22,11 +22,17 @@ if ([string]::IsNullOrWhiteSpace($reason)) {
     exit 0
 }
 
-# Add, Commit und Push ausfuehren
+# Add, Commit, Pull und Push ausfuehren
 git add .
 git commit -m $reason
 if ($LASTEXITCODE -ne 0) {
     [Microsoft.VisualBasic.Interaction]::MsgBox("Fehler bei git commit. Details stehen im Terminal.", "Critical", "Git Update") | Out-Null
+    exit 1
+}
+
+git pull --rebase
+if ($LASTEXITCODE -ne 0) {
+    [Microsoft.VisualBasic.Interaction]::MsgBox("Konflikt beim Abholen von GitHub (git pull). Details stehen im Terminal.", "Exclamation", "Git Update") | Out-Null
     exit 1
 }
 
