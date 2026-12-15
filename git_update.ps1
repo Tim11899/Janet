@@ -1,5 +1,6 @@
 Set-Location -Path "C:\Users\tim11\Desktop\Janet"
 
+
 # Pruefen, ob ueberhaupt Aenderungen vorliegen
 $status = git status --porcelain
 if ([string]::IsNullOrWhiteSpace($status)) {
