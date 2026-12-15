@@ -14,4 +14,5 @@ target_sources(app
 		src/akku.c
 		src/gps.c
 		src/flash.c
+		src/time.c
 )

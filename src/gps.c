@@ -1,5 +1,6 @@
 #include "main.h"
 #include "gps.h"
+#include "time.h"
 
 LOG_MODULE_REGISTER(gps, LOG_LEVEL_INF);
 
@@ -39,7 +40,12 @@ static void gnss_event_handler(int event)
             if (last_pvt_data.flags & NRF_MODEM_GNSS_PVT_FLAG_FIX_VALID)
             {
                 // Wartenden Thread aufwecken
-                LOG_INF("%d.%d.%d %d:%d Uhr", last_pvt_data.datetime.day, last_pvt_data.datetime.month, last_pvt_data.datetime.year, last_pvt_data.datetime.hour, last_pvt_data.datetime.minute);
+                set_time_utc(last_pvt_data.datetime.year,
+                             last_pvt_data.datetime.month,
+                             last_pvt_data.datetime.day,
+                             last_pvt_data.datetime.hour,
+                             last_pvt_data.datetime.minute,
+                             last_pvt_data.datetime.seconds);
                 k_sem_give(&gnss_fix_sem);
             }
             else
@@ -101,9 +107,10 @@ int gps_init(void)
     return 0;
 }
 
-// Führt eine Positionsbestimmung durch
-int get_location(struct gps_data *data, k_timeout_t timeout)
+// Führt eine Positionsbestimmung durch 10 Minuten Timeout sollte passen
+int get_location(struct gps_data *data)
 {
+    k_timeout_t timeout = K_SECONDS(600);
     int ret;
 
     if (data == NULL)
@@ -168,8 +175,6 @@ int get_location(struct gps_data *data, k_timeout_t timeout)
         data->longitude = 0.0;
         data->accuracy = INFINITY;
         data->has_fix = false;
-        data->hour = last_pvt_data.datetime.hour;
-        data->minute = last_pvt_data.datetime.minute;
         return -EAGAIN;
     }
     else if (ret != 0)
@@ -183,8 +188,6 @@ int get_location(struct gps_data *data, k_timeout_t timeout)
     data->longitude = last_pvt_data.longitude;
     data->accuracy = last_pvt_data.accuracy;
     data->has_fix = true;
-    data->hour = last_pvt_data.datetime.hour;
-    data->minute = last_pvt_data.datetime.minute;
 
     LOG_INF("Positionsdaten erfolgreich übernommen.");
 

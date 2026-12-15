@@ -86,11 +86,11 @@ void print_flash()
         struct gps_data *fix = &history.samples[i];
         if (fix->has_fix == true)
         {
-            LOG_INF("[%d] Lat: %.6f, Lon %.6f, Genauigkeit: %.1f m, (Fix: JA), Uhrzeit: %02d:%02d", i + 1, fix->latitude, fix->longitude, (double)fix->accuracy, fix->hour, fix->minute);
+            LOG_INF("[%d] Lat: %.6f, Lon %.6f, Genauigkeit: %.1f m, (Fix: JA)", i + 1, fix->latitude, fix->longitude, (double)fix->accuracy);
         }
         else
         {
-            LOG_INF("[%d] Lat: %.6f, Lon %.6f, Genauigkeit: %.1f m, (Fix: NEIN), Uhrzeit: XX:XX", i + 1, fix->latitude, fix->longitude, (double)fix->accuracy);
+            LOG_INF("[%d] Lat: %.6f, Lon %.6f, Genauigkeit: %.1f m, (Fix: NEIN)", i + 1, fix->latitude, fix->longitude, (double)fix->accuracy);
         }
         k_msleep(100);
     }

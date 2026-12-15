@@ -7,6 +7,7 @@
 #include "akku.h"
 #include "gps.h"
 #include "flash.h"
+#include "time.h"
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF); // Für Logging in diesem Modul (main.c) registrieren
 
@@ -17,6 +18,7 @@ static enum WakeupReason wakeup_reason = none;
 // static struct akku_data akku;
 // double avg_temp;
 static struct gps_data gps;
+static struct time_data time;
 
 enum WakeupReason main_get_wakeup_reason()
 {
@@ -92,64 +94,47 @@ int main()
                 return ret;
         }
 
-        ret = flash_init();
-        if (ret != 0)
-        {
-                LOG_ERR("Fehler bei der Flash-Initialisierung: %d", ret);
-                return ret;
-        }
-        else
-        {
-                print_flash();
-        }
+        // ret = flash_init();
+        // if (ret != 0)
+        // {
+        //         LOG_ERR("Fehler bei der Flash-Initialisierung: %d", ret);
+        //         return ret;
+        // }
+        // else
+        // {
+        //         print_flash();
+        // }
+
+        time_init();
+        // TEMPORÄR OHNE SIM-KARTE: Manuelle Startzeit zum Testen setzen
+        // (Sobald LTE läuft, entfällt diese Zeile und die Zeit kommt automatisch vom Netz)
+        LOG_INF("Setze manuelle Startzeit für Testbetrieb (12:00:00 UTC)...");
+        set_time_utc(2026, 12, 15, 12, 0, 0);
 
         while (1)
         {
-                // switch (wakeup_reason)
-                // {
-                // case none:
-                //         break;
-                // case scheduled:
-                // case button_short:
-                //         LOG_INF("button_short");
-                //         led_off(LED_ALL);
-                //         ret = get_location(&gps, K_SECONDS(300));
 
-                //         if (ret == 0 && gps.has_fix)
-                //         {
-                //                 LOG_INF("Breitengrad: %.6f, Längengrad: %.6f, Genauigkeit: %.1f m", gps.latitude, gps.longitude, (double)gps.accuracy);
-                //         }
-                //         else
-                //         {
-                //                 LOG_ERR("GPS-Fehler: %d", ret);
-                //         }
-                //         break;
-                // case button_long:
-                //         LOG_INF("button_long");
-                //         led_off(LED_ALL);
-
-                //         break;
-                // case threshold:
-                //         LOG_WRN("Geraet ist gefallen");
-                //         led_blink(LED_ALL, 500);
-                //         break;
-                // default:
-                //         break;
-                // }
-                // main_set_wakeup_reason(none);
-                // k_msleep(1000); // Sleep für Seriellen Monitor
-
-                ret = get_location(&gps, K_SECONDS(300));
+                ret = get_location(&gps);
                 if (ret == 0 && gps.has_fix)
                 {
-                        LOG_INF("Breitengrad: %.6f, Längengrad: %.6f, Genauigkeit: %.1f m, Uhrzeit: %02d:%02d", gps.latitude, gps.longitude, (double)gps.accuracy,gps.hour,gps.minute);
-                        save_2_flash(&gps);
+                        LOG_INF("Breitengrad: %.6f, Längengrad: %.6f, Genauigkeit: %.1f m", gps.latitude, gps.longitude, (double)gps.accuracy);
                 }
                 else
                 {
                         LOG_WRN("GPS-Fehler: %d", ret);
-                        save_2_flash(&gps);
                 }
-                k_sleep(K_MINUTES(5));
+
+                ret = get_current_time(&time);
+                if (ret == 0)
+                {
+                        LOG_INF("Uhrzeit: %.02d:%.02d", time.hour, time.minute);
+                        LOG_INF("Datum: %.02d.%.02d.%d", time.day, time.month, time.year);
+                        LOG_INF("%s", time.is_dst ? "MESZ" : "MEZ");
+                }
+                else
+                {
+                        LOG_WRN("Zeit-Fehler: %d", ret);
+                }
+                k_sleep(K_MINUTES(1));
         }
 }
