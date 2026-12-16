@@ -10,9 +10,9 @@
 LOG_MODULE_REGISTER(accel, LOG_LEVEL_INF); // Logging für Seriellen Monitor
 
 #define LSM6DSO_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(st_lsm6dso)
-static const struct i2c_dt_spec accel_i2c = I2C_DT_SPEC_GET(LSM6DSO_NODE);	// Erzeugt eine Struktur zum Konfigurieren des Sensors
+static const struct i2c_dt_spec accel_i2c = I2C_DT_SPEC_GET(LSM6DSO_NODE); // Erzeugt eine Struktur zum Konfigurieren des Sensors
 
-static const struct gpio_dt_spec accel_int1 = GPIO_DT_SPEC_GET(DT_NODELABEL(lsm6dso_sensor), irq_gpios);	// Erzeugt eine extra Struktur nur für den Interrupt
+static const struct gpio_dt_spec accel_int1 = GPIO_DT_SPEC_GET(DT_NODELABEL(lsm6dso_sensor), irq_gpios); // Erzeugt eine extra Struktur nur für den Interrupt
 static struct gpio_callback accel_cb_data;
 
 // Register Adressen Konfiguration (schreiben)
@@ -55,30 +55,31 @@ static void shock_isr(const struct device *dev, struct gpio_callback *cb, uint32
 {
     LOG_WRN("Freierfall erkannt! Interrupt ausgelöst");
     main_set_wakeup_reason(threshold); // Setze den Aufwachgrund auf "threshold"
+    trigger_system_wakeup();
 }
 
 // Initialisiern des Interrupts
 int shock_int_init()
 {
     int ret;
-    if (!gpio_is_ready_dt(&accel_int1))	// Treiber geladen?
+    if (!gpio_is_ready_dt(&accel_int1)) // Treiber geladen?
     {
         return -ENODEV;
     }
 
-    ret = gpio_pin_configure_dt(&accel_int1, GPIO_INPUT);	// Pin als Input konfigurieren
+    ret = gpio_pin_configure_dt(&accel_int1, GPIO_INPUT); // Pin als Input konfigurieren
     if (ret < 0)
     {
         return ret;
     }
 
-    ret = gpio_pin_interrupt_configure_dt(&accel_int1, GPIO_INT_EDGE_TO_ACTIVE);	// Auf welche flanke geachtet werden soll
+    ret = gpio_pin_interrupt_configure_dt(&accel_int1, GPIO_INT_EDGE_TO_ACTIVE); // Auf welche flanke geachtet werden soll
     if (ret < 0)
     {
         return ret;
     }
 
-    gpio_init_callback(&accel_cb_data, shock_isr, BIT(accel_int1.pin));	// Welche Fubktion beim Interrupt ausgelöst werden soll
+    gpio_init_callback(&accel_cb_data, shock_isr, BIT(accel_int1.pin)); // Welche Fubktion beim Interrupt ausgelöst werden soll
     ret = gpio_add_callback(accel_int1.port, &accel_cb_data);
 
     LOG_INF("Interrupt initialisiert");

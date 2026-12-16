@@ -50,7 +50,7 @@ static void gnss_event_handler(int event)
             }
             else
             {
-                LOG_INF("Satellitensuche aktiv: genutzt=%d, verfolgt=%d", sv_used_count, sv_tracked_count);
+                LOG_DBG("Satellitensuche aktiv: genutzt=%d, verfolgt=%d", sv_used_count, sv_tracked_count);
             }
         }
         break;

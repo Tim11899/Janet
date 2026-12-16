@@ -62,3 +62,5 @@ enum WakeupReason
 enum WakeupReason main_get_wakeup_reason(); // Gibt den Grund für das Aufwachen aus dem Deep-Sleep zurück
 
 void main_set_wakeup_reason(enum WakeupReason reason); // Setzt den Grund für das Aufwachen aus dem Deep-Sleep
+
+void trigger_system_wakeup();

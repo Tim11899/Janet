@@ -42,6 +42,7 @@ static void button_isr(const struct device *dev, struct gpio_callback *cb, uint3
                 {
                         LOG_INF("Kurzer Tastendruck erkannt!");
                         main_set_wakeup_reason(button_short);	// Aufwachgrund für sleep
+                        trigger_system_wakeup();
                 }
         }
 }
@@ -53,6 +54,7 @@ static void button_long_press_handler(struct k_work *work)
                 LOG_INF("Langer Tastendruck erkannt!");
                 long_press_detected = true;
                 main_set_wakeup_reason(button_long);	// Aufwachgrund für sleep
+                trigger_system_wakeup();
         }
         else
         {
