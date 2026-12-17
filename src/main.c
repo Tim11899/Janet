@@ -8,15 +8,28 @@
 #include "gps.h"
 #include "flash.h"
 #include "time.h"
+#include "sms.h"
+
+#define HANDYNUMMER "+491604628520"
+#define HANDYNUMMER2 "+491738911605"
 
 // Globale Zustandsvariablen
+static enum State state = boot;
 static enum WakeupReason wakeup_reason = none;
+static struct init_status hw_status;
+// static struct schedule_config schedule = {
+//     .count = 1,
+//     .entries = {
+//         {.hour = 12, .minute = 0}}
+
+// };
+static struct device_config config;
 // static struct hall_data hall;
 // static struct shock_data shock;
 // static struct akku_data akku;
 // double avg_temp;
-static struct gps_data gps;
-static struct time_data time;
+// static struct gps_data gps;
+// static struct time_data time;
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF); // Für Logging in diesem Modul (main.c) registrieren
 
@@ -28,10 +41,10 @@ void trigger_system_wakeup()
         k_sem_give(&system_wakeup_sem);
 }
 
-enum WakeupReason main_get_wakeup_reason()
-{
-        return wakeup_reason;
-}
+// enum WakeupReason main_get_wakeup_reason()
+// {
+//         return wakeup_reason;
+// }
 
 void main_set_wakeup_reason(enum WakeupReason reason)
 {
@@ -44,164 +57,240 @@ void main_set_wakeup_reason(enum WakeupReason reason)
         wakeup_reason = reason;
 }
 
-// Beispielhafte Zeitplanstruktur
-struct schedule_entry
+void main_set_state(enum State new_state)
 {
-        uint8_t hour;
-        uint8_t minute;
-};
-
-static const struct schedule_entry schedule[] = {
-    {.hour = 12, .minute = 0},
-    {.hour = 18, .minute = 0},
-
-};
-
-#define SCHEDULE_COUNT (sizeof(schedule) / sizeof(schedule[0]))
-
-// dynamische Wartezeit zum aufwachen berechnen
-static uint32_t calc_2_next_schedule()
-{
-        struct time_data now;
-        if (get_current_time(&now) != 0)
-        {
-                // Falls Zeit noch nicht synchronisiert
-                return 60;
-        }
-
-        // Aktuelle Uhrzeit berechnen in Sekunden seit Mitternacht
-        uint32_t current_sec_day = (now.hour * 3600) + (now.minute * 60) + now.second;
-        uint32_t min_secs_wait = 0xFFFFFFFF;
-
-        for (int i = 0; i < SCHEDULE_COUNT; i++)
-        {
-                uint32_t schedule_time = (schedule[i].hour * 3600) + (schedule[i].minute * 60);
-                if (schedule_time > current_sec_day)
-                {
-                        // Zeitpunkt liegt noch in Zukunft
-                        uint32_t diff = schedule_time - current_sec_day;
-                        if (diff < min_secs_wait)
-                        {
-                                min_secs_wait = diff;
-                        }
-                }
-                else
-                {
-                        // Zeitpunkt war schon (+24h)
-                        uint32_t diff = (24 * 3600 - current_sec_day) + schedule_time;
-                        if (diff < min_secs_wait)
-                        {
-                                min_secs_wait = diff;
-                        }
-                }
-        }
-        return min_secs_wait;
+        state = new_state;
 }
 
 // Hauptschleife
 int main()
 {
-        LOG_INF("===============================");
-        LOG_INF(" JANET Multi-Tracker gestartet");
-        LOG_INF("===============================");
-
-        int ret;
-
-        time_init();
-
-        LOG_INF("Setze manuelle Startzeit für Testbetrieb (12:00:00 UTC)...");
-        set_time_utc(2026, 12, 15, 12, 0, 0);
-
-        ret = button_init();
-        if (ret != 0)
-        {
-                LOG_ERR("Fehler bei der Taster-Initialisierung: %d", ret);
-                return ret;
-        }
-
-        ret = led_init();
-        if (ret != 0)
-        {
-                LOG_ERR("Fehler bei der LED-Initialisierung: %d", ret);
-                return ret;
-        }
-
-        // ret = hall_init();
-        // if (ret != 0)
-        // {
-        //         LOG_ERR("Fehler bei der Hall-Sensor-Initialisierung: %d", ret);
-        //         return ret;
-        // }
-
-        // ret = shock_init();
-        // if (ret != 0)
-        // {
-        //         LOG_ERR("Fehler bei der Accel-Sensor-Initialisierung: %d", ret);
-        //         return ret;
-        // }
-
-        // ret = shock_int_init();
-        // if (ret != 0)
-        // {
-        //         LOG_ERR("Fehler bei der Accel-Interrupt-Sensor-Initialisierung: %d", ret);
-        //         return ret;
-        // }
-
-        // ret = akku_init();
-        // if (ret != 0)
-        // {
-        //         LOG_ERR("Fehler bei der ADC-Initialisierung: %d", ret);
-        //         return ret;
-        // }
-
-        ret = gps_init();
-        if (ret != 0)
-        {
-                LOG_ERR("Fehler bei der GPS-Initialisierung: %d", ret);
-                return ret;
-        }
-
+        int ret = 0;
         while (1)
         {
-                // GPS-Fix holen
-                ret = get_location(&gps);
-                if (ret == 0 && gps.has_fix)
+                switch (state)
                 {
-                        LOG_INF("Breitengrad: %.6f, Längengrad: %.6f, Genauigkeit: %.1f m", gps.latitude, gps.longitude, (double)gps.accuracy);
-                        get_current_time(&time);
-                }
-                else
+                case boot:
                 {
-                        LOG_WRN("GPS-Fehler: %d", ret);
-                }
-
-                // Aktuelle Uhrzeit ausgeben
-                LOG_INF("Uhrzeit: %.02d:%.02d", time.hour, time.minute);
-                LOG_INF("Datum: %.02d.%.02d.%.04d", time.day, time.month, time.year);
-                LOG_INF("%s", time.is_dst ? "MESZ" : "MEZ");
-
-                // Dynamischen Timeout berechnen
-                uint32_t sleep_seconds = calc_2_next_schedule();
-                LOG_INF("Nächster Zeitplan in %u Sekunden (~%u Minuten).", sleep_seconds, sleep_seconds / 60);
-
-                // Warten
-                ret = k_sem_take(&system_wakeup_sem, K_SECONDS(sleep_seconds));
-
-                if (ret == 0)
-                {
-                        LOG_INF("Aufwachen durch Interrupt");
-                        if (wakeup_reason == button_short)
+                        ret = led_init();
+                        hw_status.led_ok = (ret == 0);
+                        if (hw_status.led_ok)
                         {
-                                LOG_INF("Button kurz");
+                                led_blink(LED_GN, 1000);
                         }
-                        if (wakeup_reason == button_long)
+
+                        ret = button_init();
+                        hw_status.button_ok = (ret == 0);
+
+                        ret = hall_init();
+                        hw_status.hall_ok = (ret == 0);
+
+                        ret = hall_int_init();
+                        hw_status.hall_int_ok = (ret == 0);
+
+                        ret = shock_init();
+                        hw_status.shock_ok = (ret == 0);
+
+                        ret = shock_int_init();
+                        hw_status.shock_int_ok = (ret == 0);
+
+                        ret = akku_init();
+                        hw_status.akku_ok = (ret == 0);
+                        if (!hw_status.akku_ok)
                         {
-                                LOG_INF("Button lang");
+                                LOG_ERR("Akku Init fehlerhaft %d", ret);
+                                main_set_state(error);
                         }
+
+                        ret = flash_init();
+                        hw_status.flash_ok = (ret == 0);
+                        if (!hw_status.flash_ok)
+                        {
+                                LOG_ERR("Flash Init fehlerhaft %d", ret);
+                                main_set_state(error);
+                        }
+
+                        print_config(&config);
+                        sms_set_config_ptr(&config);
+
+                        time_init();
+
+                        ret = gps_init();
+                        hw_status.gps_ok = (ret == 0);
+                        if (!hw_status.gps_ok)
+                        {
+                                LOG_ERR("GPS Init fehlerhaft %d", ret);
+                                main_set_state(error);
+                        }
+
+                        ret = sms_module_init();
+                        hw_status.sms_ok = (ret == 0);
+                        if (!hw_status.sms_ok)
+                        {
+                                LOG_ERR("SMS Init fehlerhaft %d", ret);
+                                main_set_state(error);
+                        }
+
+                        main_set_state(first_connect);
+                        hw_status.led_ok = (ret == 0);
+                        led_off(LED_GN);
+                        break;
                 }
-                else
+                case first_connect:
+
                 {
-                        LOG_INF("Planmäßiges Aufwachen");
+                        led_blink(LED_GN, 1000);
+
+                        /* 1. LTE-Verbindung aufbauen */
+                        int ret = lte_lc_connect();
+                        if (ret != 0)
+                        {
+                                LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
+                                main_set_state(error);
+                                break;
+                        }
+                        LOG_INF("LTE verbunden!");
+
+                        /* 2. Systemzeit ueber Mobilfunknetz (NITZ / Modem) synchronisieren */
+                        int64_t unix_time_ms = 0;
+                        int time_ret = -EAGAIN;
+
+                        /* Kurz warten/wiederholen, da das Modem die NITZ-Zeit nach Connect oft minimal verzoegert liefert */
+                        for (int attempt = 0; attempt < 5; attempt++)
+                        {
+                                time_ret = date_time_now(&unix_time_ms);
+                                if (time_ret == 0)
+                                {
+                                        break;
+                                }
+                                k_msleep(500);
+                        }
+
+                        if (time_ret == 0)
+                        {
+                                set_time_unix(unix_time_ms / 1000);
+                                LOG_INF("Systemzeit erfolgreich ueber Mobilfunknetz gesetzt:");
+                                print_current_time();
+                        }
+                        else
+                        {
+                                LOG_WRN("Konnte Netzzeit noch nicht abrufen (%d) - nutze spaeter GPS-Zeit.", time_ret);
+                        }
+
+                        /* 3. SMS-Listener starten (Modem ist jetzt bereit) */
+                        if (sms_module_init() != 0)
+                        {
+                                LOG_ERR("SMS-Modul konnte nicht gestartet werden!");
+                                hw_status.sms_ok = false;
+                                main_set_state(error);
+                                break;
+                        }
+                        hw_status.sms_ok = true;
+
+                        /* Gruen dauerhaft an (vorher led_off, damit blink_timer sauber stoppt) */
+                        led_off(LED_ALL);
+                        led_on(LED_GN);
+
+                        LOG_INF("Warte 10 Minuten auf Konfigurations-SMS...");
+
+                        /* 4. 10-Minuten-Timer starten (600.000 ms) */
+                        int64_t end_time_ms = k_uptime_get() + (10 * 60 * 1000);
+
+                        while (k_uptime_get() < end_time_ms)
+                        {
+                                int64_t remaining_ms = end_time_ms - k_uptime_get();
+                                if (remaining_ms <= 0)
+                                {
+                                        break;
+                                }
+
+                                /* Schlaeft bis zum Timer-Ablauf oder bis eine SMS-Aktion weckt */
+                                k_sem_take(&system_wakeup_sem, K_MSEC(remaining_ms));
+
+                                char sender[PHONE_NUM_MAX_LEN] = {0};
+                                enum sms_action act = sms_get_pending_action(sender, sizeof(sender));
+
+                                if (act == SMS_ACT_REBOOT)
+                                {
+                                        LOG_WRN("Reboot per SMS angefordert!");
+                                        k_msleep(500);
+                                        sys_reboot(SYS_REBOOT_COLD);
+                                }
+                                else if (act == SMS_ACT_GET_POS)
+                                {
+                                        struct gps_data gps = {0};
+                                        char msg[160];
+
+                                        if (hw_status.gps_ok && get_location(&gps) == 0 && gps.has_fix)
+                                        {
+                                                snprintf(msg, sizeof(msg),
+                                                         "%s POS: %.6f, %.6f (+/- %.1fm)",
+                                                         config.device_name, gps.latitude, gps.longitude, (double)gps.accuracy);
+                                        }
+                                        else
+                                        {
+                                                snprintf(msg, sizeof(msg), "%s POS: Kein GPS-Fix verfuegbar", config.device_name);
+                                        }
+                                        sms_send_message(sender, msg);
+                                }
+                                else if (act == SMS_ACT_GET_STATUS)
+                                {
+                                        struct akku_data akku = {0};
+                                        struct shock_data shock = {0};
+                                        char msg[200];
+
+                                        if (hw_status.akku_ok)
+                                        {
+                                                akku_read(&akku);
+                                        }
+                                        if (hw_status.shock_ok)
+                                        {
+                                                shock_read(&shock);
+                                        }
+
+                                        snprintf(msg, sizeof(msg),
+                                                 "%s STATUS: Akku %.0f%% | T %.1fC | Alarm:%s | Sens S:%d SL:%d H:%d T:%d | HW F:%d S:%d H:%d G:%d",
+                                                 config.device_name,
+                                                 akku.percent,
+                                                 shock.temp,
+                                                 config.alarm_enabled ? "AN" : "AUS",
+                                                 config.shock_enabled,
+                                                 config.slope_enabled,
+                                                 config.hall_enabled,
+                                                 config.temp_enabled,
+                                                 hw_status.flash_ok,
+                                                 hw_status.shock_ok,
+                                                 hw_status.hall_ok,
+                                                 hw_status.gps_ok);
+                                        sms_send_message(sender, msg);
+                                }
+                        }
+
+                        /* 5. Timer abgelaufen -> Sensoren gemaess aktiver Konfiguration scharfschalten */
+                        LOG_INF("First Connect beendet. Uebernehme Konfiguration:");
+                        print_config(&config);
+
+                        if (hw_status.shock_ok && hw_status.shock_int_ok)
+                        {
+                                shock_set_sensitivity(config.shock_sensitivity);
+                                shock_int_enable(config.shock_enabled);
+                                shock_set_power(config.shock_enabled || config.slope_enabled);
+                        }
+
+                        if (hw_status.hall_ok && hw_status.hall_int_ok)
+                        {
+                                hall_int_enable(config.hall_enabled);
+                        }
+
+                        /* 6. In den naechsten Zustand wechseln */
+                        led_off(LED_ALL);
+                        main_set_state(sleep);
+                        break;
+                }
+        
+
+                default:
+                        break;
                 }
         }
 }

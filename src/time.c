@@ -1,7 +1,6 @@
 #include "main.h"
 #include "time.h"
 
-
 LOG_MODULE_REGISTER(app_time, LOG_LEVEL_INF);
 
 // Globale Synchronisationswerte
@@ -13,7 +12,8 @@ static bool time_is_synchronized = false;
 static int get_day_of_week(int year, int month, int day)
 {
     static const int t[] = {0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4};
-    if (month < 3) {
+    if (month < 3)
+    {
         year -= 1;
     }
     return (year + year / 4 - year / 100 + year / 400 + t[month - 1] + day) % 7;
@@ -23,24 +23,33 @@ static int get_day_of_week(int year, int month, int day)
 // Sommerzeit (MESZ): Letzter Sonntag im März ab 01:00 UTC bis letzter Sonntag im Oktober 01:00 UTC.
 static bool is_dst_eu(uint16_t year, uint8_t month, uint8_t day, uint8_t hour_utc)
 {
-    if (month < 3 || month > 10) {
+    if (month < 3 || month > 10)
+    {
         return false;
     }
-    if (month > 3 && month < 10) {
+    if (month > 3 && month < 10)
+    {
         return true;
     }
 
     // März oder Oktober: Datum des letzten Sonntags ermitteln
     int last_sunday = 31 - get_day_of_week(year, month, 31);
 
-    if (month == 3) {
-        if (day > last_sunday) return true;
-        if (day < last_sunday) return false;
+    if (month == 3)
+    {
+        if (day > last_sunday)
+            return true;
+        if (day < last_sunday)
+            return false;
         return hour_utc >= 1; // Am letzten Sonntag im März schaltet UTC 01:00 um
-    } else { // Monat 10 (Oktober)
-        if (day < last_sunday) return true;
-        if (day > last_sunday) return false;
-        return hour_utc < 1;  // Am letzten Sonntag im Oktober endet MESZ um 01:00 UTC
+    }
+    else
+    { // Monat 10 (Oktober)
+        if (day < last_sunday)
+            return true;
+        if (day > last_sunday)
+            return false;
+        return hour_utc < 1; // Am letzten Sonntag im Oktober endet MESZ um 01:00 UTC
     }
 }
 
@@ -49,14 +58,16 @@ static int64_t date_to_unix(uint16_t year, uint8_t month, uint8_t day, uint8_t h
 {
     int y = year - 1970;
     int leap_years = (year - 1 - 1968) / 4 - (year - 1 - 1900) / 100 + (year - 1 - 1600) / 400;
-    
+
     static const int days_in_months[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     int days_this_year = 0;
-    for (int i = 0; i < month - 1; i++) {
+    for (int i = 0; i < month - 1; i++)
+    {
         days_this_year += days_in_months[i];
     }
     // Schaltjahr prüfen
-    if (month > 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0))) {
+    if (month > 2 && ((year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)))
+    {
         days_this_year += 1;
     }
 
@@ -76,7 +87,8 @@ static int64_t days_before_year(int y)
 static void unix_to_date(int64_t ts, uint16_t *year, uint8_t *month, uint8_t *day, uint8_t *hour, uint8_t *minute, uint8_t *second)
 {
     int64_t seconds_in_day = ts % 86400;
-    if (seconds_in_day < 0) seconds_in_day += 86400;
+    if (seconds_in_day < 0)
+        seconds_in_day += 86400;
 
     *hour = (uint8_t)(seconds_in_day / 3600);
     *minute = (uint8_t)((seconds_in_day % 3600) / 60);
@@ -85,22 +97,26 @@ static void unix_to_date(int64_t ts, uint16_t *year, uint8_t *month, uint8_t *da
     int64_t days = ts / 86400;
 
     int y = 1970 + (int)(days / 365);
-    while (days_before_year(y + 1) <= days) {
+    while (days_before_year(y + 1) <= days)
+    {
         y++;
     }
-    while (days_before_year(y) > days) {
+    while (days_before_year(y) > days)
+    {
         y--;
     }
     *year = (uint16_t)y;
 
     int day_of_year = (int)(days - days_before_year(y));
     uint8_t days_in_months[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-    if ((y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)) {
+    if ((y % 4 == 0 && y % 100 != 0) || (y % 400 == 0))
+    {
         days_in_months[1] = 29;
     }
 
     uint8_t m = 0;
-    while (m < 12 && day_of_year >= days_in_months[m]) {
+    while (m < 12 && day_of_year >= days_in_months[m])
+    {
         day_of_year -= days_in_months[m];
         m++;
     }
@@ -133,11 +149,13 @@ void set_time_utc(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8
 
 int get_current_time(struct time_data *time_out)
 {
-    if (time_out == NULL) {
+    if (time_out == NULL)
+    {
         return -EINVAL;
     }
 
-    if (!time_is_synchronized) {
+    if (!time_is_synchronized)
+    {
         time_out->is_valid = false;
         return -EAGAIN;
     }
@@ -182,13 +200,72 @@ int get_current_time(struct time_data *time_out)
 void print_current_time(void)
 {
     struct time_data now;
-    if (get_current_time(&now) == 0) {
+    if (get_current_time(&now) == 0)
+    {
         LOG_INF("Aktuelle Uhrzeit (%s): %02d.%02d.%04d %02d:%02d:%02d (UTC: %02d:%02d)",
                 now.is_dst ? "MESZ/Sommerzeit" : "MEZ/Winterzeit",
                 now.day, now.month, now.year,
                 now.hour, now.minute, now.second,
                 now.utc_hour, now.minute);
-    } else {
+    }
+    else
+    {
         LOG_WRN("Uhrzeit noch nicht synchronisiert!");
     }
+}
+
+// dynamische Wartezeit zum aufwachen berechnen
+uint32_t calc_2_next_schedule(const struct schedule_config *cfg)
+{
+
+    if (cfg == NULL || cfg->count == 0)
+    {
+        LOG_WRN("Kein Zeitplan aktiv");
+        return 3600;
+    }
+
+    struct time_data now;
+    if (get_current_time(&now) != 0)
+    {
+        // Falls Zeit noch nicht synchronisiert
+        return 60;
+    }
+
+    // Aktuelle Uhrzeit berechnen in Sekunden seit Mitternacht
+    uint32_t current_sec_day = (now.hour * 3600) + (now.minute * 60) + now.second;
+    uint32_t min_secs_wait = 0xFFFFFFFF;
+
+    uint8_t count = (cfg->count > MAX_SCHEDULE_ENTRIES) ? MAX_SCHEDULE_ENTRIES : cfg->count;
+
+    for (int i = 0; i < count; i++)
+    {
+        if (cfg->entries[i].hour > 23 || cfg->entries[i].minute > 59)
+        {
+            continue;
+        }
+        uint32_t schedule_time = (cfg->entries[i].hour * 3600) + (cfg->entries[i].minute * 60);
+        if (schedule_time > current_sec_day)
+        {
+            // Zeitpunkt liegt noch in Zukunft
+            uint32_t diff = schedule_time - current_sec_day;
+            if (diff < min_secs_wait)
+            {
+                min_secs_wait = diff;
+            }
+        }
+        else
+        {
+            // Zeitpunkt war schon (+24h)
+            uint32_t diff = (24 * 3600 - current_sec_day) + schedule_time;
+            if (diff < min_secs_wait)
+            {
+                min_secs_wait = diff;
+            }
+        }
+        if(min_secs_wait==0xFFFFFFFF)
+        {
+            return 3600;
+        }
+    }
+    return min_secs_wait;
 }

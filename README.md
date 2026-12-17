@@ -3,6 +3,10 @@
 ## Thema: Softwareentwicklung eines energieeffizienten Multitrackers für Lokalisierungsanwendungen
 
 **Projektname**: Janet (Just A Neatly Engineered Tracker)
+
+![Unser Logo](logo.jpeg)
+
+![Unser Logo2](logo2.jpeg)
 ---
 
 ## Highlights & Hauptfunktionen

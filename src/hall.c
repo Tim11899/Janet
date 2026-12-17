@@ -6,43 +6,59 @@
 LOG_MODULE_REGISTER(hall, LOG_LEVEL_INF); // Logging für Seriellen Monitor
 
 #define TMAG5273_NODE DT_COMPAT_GET_ANY_STATUS_OKAY(ti_tmag5273)
-static const struct i2c_dt_spec hall_i2c = I2C_DT_SPEC_GET(TMAG5273_NODE);	// Erzeugt eine Struktur zum Konfigurieren des Sensors
+static const struct i2c_dt_spec hall_i2c = I2C_DT_SPEC_GET(TMAG5273_NODE); // Erzeugt eine Struktur zum Konfigurieren des Sensors
+// GPIO fuer den INT-Pin des TMAG5273 (muss in app.overlay unter tmag5273_sensor als irq-gpios definiert sein)
+static const struct gpio_dt_spec hall_int_pin = GPIO_DT_SPEC_GET(DT_NODELABEL(tmag5273_sensor), int_gpios);
+static struct gpio_callback hall_cb_data;
 
 // Hier später anpassen um Magnetfeldsensor zu Kalibrieren
 #define b_baseline 1.0 // Da Magnete im Gehäuse sind wird der Sensor immer was ausgeben das wird hier eingestellt
 #define b_delta 1.0    // Sobald das Gehäuse magnetisch irgendwo haftet ändert sich das Magnetfeld total-baseline hier wird das delta dafür eingestellt
 
 // Register adressen
-#define DEVICE_CONFIG_1 0x00 // Bit: 7 CRC, 6-5 Temperatur Kompensation, 4-2 Averaging, 1-0 I2C mode
-#define DEVICE_CONFIG_2 0x01 // Bit: 7-5 Interrupt Hyterese, 4 Low Power, 3 i2c Glitch-Filter, 2 Trigger Mode, 1-0 Operating Mode
-#define SENSOR_CONFIG_1 0x02 // Bit: 7-4 Magnet Channel aktivieren, 3-0 Sleeptime wichtig für wake and sleep mode
-#define SENSOR_CONFIG_2 0x03 // Bit: 7 Reserved, 6 Interrupt Threshold, 5 Interrupt richtung, 4 Gain adjustment, 3-2 Angle calc, 1 magnetic range x,y, 0 magnetic range z
+#define DEVICE_CONFIG_1 0x00 // Bit: 7 CRC, 6-5 Temp-Komp, 4-2 Averaging, 1-0 I2C mode
+#define DEVICE_CONFIG_2 0x01 // Bit: 7-5 THR_HYST, 4 Low Power, 3 Glitch-Filter, 2 Trigger, 1-0 Operating Mode
+#define SENSOR_CONFIG_1 0x02 // Bit: 7-4 MAG_CH_EN, 3-0 SLEEPTIME (W&S Intervall)
+#define SENSOR_CONFIG_2 0x03 // Bit: 6 THRX_COUNT, 5 MAG_THR_DIR, 3-2 ANGLE_EN, 1 X_Y_RANGE, 0 Z_RANGE
+#define X_THR_CONFIG 0x04    // Schwellwert X-Achse (8-Bit Zweierkomplement, 0x00 = Vergleich aus)
+#define Y_THR_CONFIG 0x05    // Schwellwert Y-Achse (8-Bit Zweierkomplement, 0x00 = Vergleich aus)
+#define Z_THR_CONFIG 0x06    // Schwellwert Z-Achse (8-Bit Zweierkomplement, 0x00 = Vergleich aus)
 #define T_CONFIG 0x07        // Bit: 7-1 Temp Threshold, 0 Temp enable
-#define INT_CONFIG_1 0x08    // Bit: 7-2 verschiedene Interrupt einstellungen, 1 Reserved, 0 Interrupt Pin enable
-#define T_MSB_RESULT 0x10    // Temperatur Daten MSB alle weiteren Daten folgen bis einschl. 0x17
-#define CONV_STATUS 0x18     // Zur Abfrage ob fertig gemessen wurde und für Fehler Bit 0 0h nicht bereit zum lesen, 1h bereit zum lesen
+#define INT_CONFIG_1 0x08    // Bit: 7 RSLT_INT, 6 THRSLD_INT, 5 INT_STATE, 4-2 INT_MODE, 0 MASK_INTB
+#define T_MSB_RESULT 0x10    // Temperatur Daten MSB bis 0x17 (Z LSB)
+#define CONV_STATUS 0x18     // Bit 0: RESULT_STATUS (1 = bereit zum Lesen)
 
 // Konfigurations-Werte für Register
-#define D_CONF_1 0b00010100   // 32x Averaging
-#define D_CONF_2_1 0b00000001 // Low-Power und Sleep-Mode
-#define D_CONF_2_2 0b00000010 // Low-Power und trigger measure
-#define S_CONF_1 0b01110000   // Channel X,Y,Z aktivieren
-#define S_CONF_2 0b00000000   // +-40mT (default wert)
-#define T_CONF 0b00000001     // Temperatur Channel aktivieren
-#define I_CONF_1 0b00000001   // INT Pin disable
-#define IS_READY 0b00000001   // Bitmuster für Messungen fertig
+#define D_CONF_1 0b00010100       // 32x Averaging
+#define D_CONF_2_SLEEP 0b00000001 // THR_HYST=000b, Low-Power, Sleep-Mode (01b)
+#define D_CONF_2_TRIG 0b00000010  // THR_HYST=000b, Low-Power, Trigger/Continuous (10b)
+#define D_CONF_2_WS 0b00000011    // THR_HYST=000b, Low-Power, Wake-up & Sleep Mode (11b)
+#define S_CONF_1 0b01111001       // Basiswert SENSOR_CONFIG_2: THRX_COUNT=0 (1 Crossing), +-40mT; Bit 5 (MAG_THR_DIR) wird dynamisch gesetzt
+#define S_CONF_2_BASE 0b00000000  // Basiswert SENSOR_CONFIG_2: THRX_COUNT=0 (1 Crossing), +-40mT; Bit 5 (MAG_THR_DIR) wird dynamisch gesetzt
+#define MAG_THR_DIR_BIT BIT(5)    // 1 = Feld unter Schwellwert, 0 = Feld ueber Schwellwert
+#define T_CONF 0b00000001         // Temperatur Channel aktivieren
+#define I_CONF_1_EN 0b01100100    // 0x64: Threshold-Interrupt als 10us Puls auf INT-Pin, Bit 0 = 1 (MASK_INTB -> INT-Pin deaktiviert)
+#define I_CONF_1_DIS 0b00000001   // 0x01: INT-Pin deaktiviert
+#define IS_READY 0b00000001       // Bitmuster fuer Messung fertig
+
+// Standard-Schwellwert fuer Z-Achse (TMAG parallel zur Haftflaeche -> Z zeigt vom Untergrund weg)
+// Bei +-40mT (TMAG5273A1) gilt: 1 LSB = 40 / 128 = 0,3125 mT
+// Wert im fertigen Gehaeuse mit hall_read() ausmessen und anpassen!
+#define DEFAULT_THR_AXIS HALL_AXIS_Z
+#define DEFAULT_THR_MT 5
+#define DEFAULT_THR_BELOW true
 
 // Temperaturumrechnung
-#define T_SENS_T0 25.0	// T0
-#define T_ADC_T0 17508.0	// ADC bei T0
-#define T_ADC_RES 58.0	// Auflösung
+#define T_SENS_T0 25.0   // T0
+#define T_ADC_T0 17508.0 // ADC bei T0
+#define T_ADC_RES 58.0   // Auflösung
 
 // Magnetfeldumrechnung
-#define MAGNET_SENSITIVITY 820.0	// Datenblattwert
+#define MAGNET_SENSITIVITY 820.0 // Datenblattwert
 
+static bool hall_int_active = false;
 
-// Hilfsfunktion da das Acknowledgment Bit nach dem Aufwchen des Sensors nicht gesendet wird.
-// Deswegen mehrfacher Versuch Daten zu schreiben um Fehler zu verhindern
+// Hilfsfunktion: Mehrfacher Schreibversuch, da TMAG beim Aufwachen aus Sleep das erste ACK auslaesst
 static int tmag_write_reg(uint8_t reg, uint8_t val)
 {
     int ret;
@@ -51,15 +67,174 @@ static int tmag_write_reg(uint8_t reg, uint8_t val)
         ret = i2c_reg_write_byte_dt(&hall_i2c, reg, val);
         if (ret == 0)
         {
-            return 0; // Schreibvorgang erfolgreich
+            return 0;
         }
-        // Nach dem 1. NACK wacht der Sensor aus dem Sleep auf (braucht ~50 us)
         k_usleep(100);
     }
     return ret;
 }
 
-int hall_init()
+// Interrupt-Service-Routine bei Magnetfeld-Schwellwertueber-/-unterschreitung (Geraet abgeloest)
+static void hall_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
+{
+    ARG_UNUSED(dev);
+    ARG_UNUSED(cb);
+    ARG_UNUSED(pins);
+
+    LOG_WRN("Magnetische Haftung verloren! Hall-Interrupt ausgeloest.");
+    main_set_wakeup_reason(threshold);
+    trigger_system_wakeup();
+}
+
+int hall_int_init(void)
+{
+    int ret;
+
+    if (!gpio_is_ready_dt(&hall_int_pin))
+    {
+        LOG_ERR("Hall INT-GPIO nicht bereit!");
+        return -ENODEV;
+    }
+
+    ret = gpio_pin_configure_dt(&hall_int_pin, GPIO_INPUT);
+    if (ret < 0)
+    {
+        LOG_ERR("Fehler beim Konfigurieren des Hall INT-GPIO (%d)", ret);
+        return ret;
+    }
+
+    /* TMAG5273 INT-Pin ist Active-Low (bei GPIO_ACTIVE_LOW im Overlay ist TO_ACTIVE = fallende Flanke) */
+    ret = gpio_pin_interrupt_configure_dt(&hall_int_pin, GPIO_INT_EDGE_TO_ACTIVE);
+    if (ret < 0)
+    {
+        LOG_ERR("Fehler beim Aktivieren des Hall GPIO-Interrupts (%d)", ret);
+        return ret;
+    }
+
+    gpio_init_callback(&hall_cb_data, hall_isr, BIT(hall_int_pin.pin));
+    ret = gpio_add_callback(hall_int_pin.port, &hall_cb_data);
+    if (ret < 0)
+    {
+        LOG_ERR("Fehler beim Registrieren des Hall Callbacks (%d)", ret);
+        return ret;
+    }
+
+    LOG_INF("Hall-Interrupt initialisiert (Pin %d).", hall_int_pin.pin);
+    return 0;
+}
+
+int hall_set_threshold(enum hall_axis axis, int8_t threshold_mt, bool trigger_below)
+{
+    if (!i2c_is_ready_dt(&hall_i2c))
+    {
+        return -ENODEV;
+    }
+
+    if (threshold_mt > 39)
+    {
+        threshold_mt = 39;
+    }
+    else if (threshold_mt < -39)
+    {
+        threshold_mt = -39;
+    }
+
+    // Umrechnung mT -> 8-Bit Zweierkomplement (1 LSB = 40/128 = 0,3125 mT)
+    int16_t raw_code = ((int16_t)threshold_mt * 128) / 40;
+    if (raw_code > 127)
+    {
+        raw_code = 127;
+    }
+    else if (raw_code < -128)
+    {
+        raw_code = -128;
+    }
+    uint8_t code = (uint8_t)((int8_t)raw_code);
+
+    // 1. Richtung in SENSOR_CONFIG_2 setzen (MAG_THR_DIR)
+    uint8_t s_conf2 = S_CONF_2_BASE;
+    if (trigger_below)
+    {
+        s_conf2 |= MAG_THR_DIR_BIT; // 1 = Interrupt wenn Feld unter Schwelle
+    }
+
+    int ret = tmag_write_reg(SENSOR_CONFIG_2, s_conf2);
+    if (ret != 0)
+    {
+        return ret;
+    }
+
+    // 2. Nur die gewaehlte Achse aktivieren; andere Achsen mit 0x00 deaktivieren
+    uint8_t x_val = (axis == HALL_AXIS_X) ? code : 0x00;
+    uint8_t y_val = (axis == HALL_AXIS_Y) ? code : 0x00;
+    uint8_t z_val = (axis == HALL_AXIS_Z) ? code : 0x00;
+
+    ret = tmag_write_reg(X_THR_CONFIG, x_val);
+    if (ret != 0) return ret;
+
+    ret = tmag_write_reg(Y_THR_CONFIG, y_val);
+    if (ret != 0) return ret;
+
+    ret = tmag_write_reg(Z_THR_CONFIG, z_val);
+    if (ret != 0) return ret;
+
+    const char *axis_name = (axis == HALL_AXIS_X) ? "X" :
+                            (axis == HALL_AXIS_Y) ? "Y" : "Z";
+    LOG_INF("Hall-Schwellwert: Achse=%s, %d mT (Code=0x%02x), Richtung=%s",
+            axis_name, threshold_mt, code,
+            trigger_below ? "UNTER Schwelle" : "UEBER Schwelle");
+
+    return 0;
+}
+
+int hall_int_enable(bool enable)
+{
+    int ret;
+
+    if (!i2c_is_ready_dt(&hall_i2c))
+    {
+        return -ENODEV;
+    }
+
+    if (enable)
+    {
+        ret = tmag_write_reg(INT_CONFIG_1, I_CONF_1_EN);
+        if (ret != 0) return ret;
+
+        ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_WS);
+        if (ret != 0) return ret;
+
+        if (gpio_is_ready_dt(&hall_int_pin))
+        {
+            ret = gpio_pin_interrupt_configure_dt(&hall_int_pin, GPIO_INT_EDGE_TO_ACTIVE);
+            if (ret < 0) return ret;
+        }
+
+        hall_int_active = true;
+        LOG_INF("Hall-Ueberwachung (Wake-up & Sleep Interrupt) aktiviert.");
+    }
+    else
+    {
+        if (gpio_is_ready_dt(&hall_int_pin))
+        {
+            ret = gpio_pin_interrupt_configure_dt(&hall_int_pin, GPIO_INT_DISABLE);
+            if (ret < 0) return ret;
+        }
+
+        ret = tmag_write_reg(INT_CONFIG_1, I_CONF_1_DIS);
+        if (ret != 0) return ret;
+
+        ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_SLEEP);
+        if (ret != 0) return ret;
+
+        hall_int_active = false;
+        LOG_INF("Hall-Ueberwachung deaktiviert (Sleep-Mode).");
+    }
+
+    return 0;
+}
+
+int hall_init(void)
 {
     if (!i2c_is_ready_dt(&hall_i2c))
     {
@@ -83,13 +258,6 @@ int hall_init()
         return ret;
     }
 
-    ret = tmag_write_reg(SENSOR_CONFIG_2, S_CONF_2);
-    if (ret != 0)
-    {
-        LOG_ERR("3. Register konnte nicht beschrieben werden");
-        return ret;
-    }
-
     ret = tmag_write_reg(T_CONFIG, T_CONF);
     if (ret != 0)
     {
@@ -97,21 +265,31 @@ int hall_init()
         return ret;
     }
 
-    ret = tmag_write_reg(INT_CONFIG_1, I_CONF_1);
+    // Setzt auch SENSOR_CONFIG_2 (MAG_THR_DIR) und aktiviert nur die Z-Achse
+    ret = hall_set_threshold(DEFAULT_THR_AXIS, DEFAULT_THR_MT, DEFAULT_THR_BELOW);
+    if (ret != 0)
+    {
+        LOG_ERR("Schwellwert konnte nicht gesetzt werden");
+        return ret;
+    }
+
+    // Standardmaessig INT-Pin erst mal aus und Sleep-Mode; Aktivierung ueber hall_int_enable(true)
+    ret = tmag_write_reg(INT_CONFIG_1, I_CONF_1_DIS);
     if (ret != 0)
     {
         LOG_ERR("5. Register konnte nicht beschrieben werden");
         return ret;
     }
 
-    ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_1);
+    ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_SLEEP);
     if (ret != 0)
     {
         LOG_ERR("6. Register konnte nicht beschrieben werden");
         return ret;
     }
 
-    LOG_INF("Hall-Sensor initialisiert");
+    hall_int_active = false;
+    LOG_INF("Hall-Sensor initialisiert.");
 
     return 0;
 }
@@ -123,7 +301,7 @@ int hall_read(struct hall_data *data)
         return -EINVAL;
     }
 
-    int ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_2);
+    int ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_TRIG);
     if (ret != 0)
     {
         LOG_ERR("Fehler beim Triggern der Messung: %d", ret);
@@ -134,14 +312,14 @@ int hall_read(struct hall_data *data)
     uint8_t status = 0;
     do
     {
-        k_msleep(1); // 1ms warten um Bus nicht zu überlasten
+        k_msleep(1);
         i2c_reg_read_byte_dt(&hall_i2c, CONV_STATUS, &status);
         timeout--;
-    } while (timeout > 0 && !(status & IS_READY)); // Checkt ob Daten bereit zum auslesen sind
+    } while (timeout > 0 && !(status & IS_READY));
 
     if (timeout == 0)
     {
-        LOG_ERR("TMAG Timeout beim lesen");
+        LOG_ERR("TMAG Timeout beim Lesen");
         return -ETIMEDOUT;
     }
 
@@ -167,7 +345,10 @@ int hall_read(struct hall_data *data)
                          b_y * b_y +
                          b_z * b_z);
 
-    data->temp = T_SENS_T0 + ((double)(raw_temp - T_ADC_T0) / T_ADC_RES); // Temperatur in °C laut datenblatt
+    data->temp = T_SENS_T0 + ((double)(raw_temp - T_ADC_T0) / T_ADC_RES);
+
+    LOG_INF("Hall-Achsen: X=%.2f mT, Y=%.2f mT, Z=%.2f mT (Total=%.2f mT)",
+            b_x, b_y, b_z, data->b_total);
 
     double b_delta_temp = fabs(data->b_total - b_baseline);
     if (b_delta_temp >= b_delta)
@@ -179,9 +360,15 @@ int hall_read(struct hall_data *data)
         data->attached = 'n';
     }
 
-    LOG_INF("Daten stehen bereit");
-
-    tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_1);
+    // Nach dem Auslesen wieder in den vorherigen Modus zurueckkehren
+    if (hall_int_active)
+    {
+        tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_WS);
+    }
+    else
+    {
+        tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_SLEEP);
+    }
 
     return 0;
 }

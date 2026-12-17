@@ -15,4 +15,5 @@ target_sources(app
 		src/gps.c
 		src/flash.c
 		src/time.c
+		src/sms.c
 )

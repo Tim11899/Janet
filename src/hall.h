@@ -46,6 +46,13 @@
 
 #pragma once
 
+enum hall_axis
+{
+    HALL_AXIS_X,
+    HALL_AXIS_Y,
+    HALL_AXIS_Z
+};
+
 struct hall_data
 {
     double b_total; // Magnetfeld gesamt geometrisch addiert
@@ -54,5 +61,11 @@ struct hall_data
 };
 
 int hall_init();
+
+int hall_int_init();
+
+int hall_int_enable(bool enable);
+
+int hall_set_threshold(enum hall_axis axis, int8_t threshold_mt, bool trigger_below);
 
 int hall_read(struct hall_data *data);

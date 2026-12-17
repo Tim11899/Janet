@@ -59,3 +59,10 @@ int shock_init();
 int shock_int_init();
 
 int shock_read(struct shock_data *data);
+
+int shock_set_sensitivity(uint8_t level);
+
+int shock_int_enable(bool enable);
+
+int shock_set_power(bool active);
+

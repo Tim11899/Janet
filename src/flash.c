@@ -1,17 +1,18 @@
 #include "main.h"
 #include "flash.h"
 
-LOG_MODULE_REGISTER(flash_gps, LOG_LEVEL_INF);
+LOG_MODULE_REGISTER(flash_cfg, LOG_LEVEL_INF);
 
 #define NVS_PARTITION storage_partition
 #define NVS_PARTITION_DEVICE PARTITION_DEVICE(NVS_PARTITION)
 #define NVS_PARTITION_OFFSET PARTITION_OFFSET(NVS_PARTITION)
 
-#define GPS_HISTORY_ID 1
+#define DEVICE_CONFIG_ID 1
+#define CONFIG_MAGIC 0x4A414E45U // "JANE" - gueltige Konfigurationskennung
 
 static struct nvs_fs fs;
 
-int flash_init()
+int flash_init(void)
 {
     int ret;
     struct flash_pages_info info;
@@ -27,7 +28,7 @@ int flash_init()
     ret = flash_get_page_info_by_offs(fs.flash_device, fs.offset, &info);
     if (ret)
     {
-        LOG_ERR("Page Info konnte nicht gelesen werden %d", ret);
+        LOG_ERR("Page Info konnte nicht gelesen werden (%d)", ret);
         return ret;
     }
 
@@ -37,61 +38,134 @@ int flash_init()
     ret = nvs_mount(&fs);
     if (ret)
     {
-        LOG_ERR("NVS Mount fehlgeschlagen %d", ret);
+        LOG_ERR("NVS Mount fehlgeschlagen (%d)", ret);
         return ret;
     }
 
-    LOG_INF("NVS Speicher erfolgreich eingebunden");
-
+    LOG_INF("NVS Speicher erfolgreich eingebunden.");
     return 0;
 }
 
-int save_2_flash(struct gps_data *new_fix)
+void config_set_default(struct device_config *cfg)
 {
-    static struct flash_data history;
-
-    int ret = nvs_read(&fs, GPS_HISTORY_ID, &history, sizeof(history));
-    if (ret < 0)
+    if (cfg == NULL)
     {
-        history.count = 0;
-        history.head = 0;
-    }
-
-    history.samples[history.head] = *new_fix;
-
-    history.head = (history.head + 1) % SAMPLE_COUNT;
-    if (history.count < SAMPLE_COUNT)
-    {
-        history.count++;
-    }
-
-    return nvs_write(&fs, GPS_HISTORY_ID, &history, sizeof(history));
-}
-
-void print_flash()
-{
-    static struct flash_data history;
-
-    int ret = nvs_read(&fs, GPS_HISTORY_ID, &history, sizeof(history));
-    if (ret < 0)
-    {
-        LOG_INF("Keine alten GPS Daten gefunden");
         return;
     }
 
-    LOG_INF("%d / %d Einträgen", history.count, SAMPLE_COUNT);
+    memset(cfg, 0, sizeof(struct device_config));
+    cfg->magic = CONFIG_MAGIC;
 
-    for (int i = 0; i < history.count; i++)
+    strncpy(cfg->device_name, "Janet01", DEVICE_NAME_MAX_LEN - 1);
+
+    /* Telefonnummern bleiben standardmaessig leer */
+    for (int i = 0; i < MAX_PHONE_NUMBERS; i++)
     {
-        struct gps_data *fix = &history.samples[i];
-        if (fix->has_fix == true)
+        cfg->phone_numbers[i][0] = '\0';
+    }
+
+    cfg->alarm_enabled = true;
+
+    /* Standard-Zeitplan: 12:00 und 18:00 Uhr */
+    cfg->schedule.count = 1;
+    cfg->schedule.entries[0].hour = 12;
+    cfg->schedule.entries[0].minute = 0;
+
+    /* Sensoren standardmaessig aktiviert */
+    cfg->shock_enabled = true;
+    cfg->slope_enabled = true;
+    cfg->hall_enabled = true;
+    cfg->temp_enabled = true;
+
+    /* Standard-Schwellwerte */
+    cfg->shock_sensitivity = 2; /* 1 = niedrig, 2 = mittel, 3 = hoch */
+}
+
+int save_config(const struct device_config *cfg)
+{
+    if (cfg == NULL)
+    {
+        return -EINVAL;
+    }
+
+    /* Lokale Kopie mit gueltigem Magic-Wert anlegen */
+    struct device_config copy = *cfg;
+    copy.magic = CONFIG_MAGIC;
+
+    int ret = nvs_write(&fs, DEVICE_CONFIG_ID, &copy, sizeof(copy));
+    if (ret < 0)
+    {
+        LOG_ERR("Fehler beim Speichern der Konfiguration (%d)", ret);
+        return ret;
+    }
+
+    LOG_INF("Konfiguration erfolgreich im NVS-Flash gespeichert.");
+    return 0;
+}
+
+int load_config(struct device_config *cfg)
+{
+    if (cfg == NULL)
+    {
+        return -EINVAL;
+    }
+
+    int ret = nvs_read(&fs, DEVICE_CONFIG_ID, cfg, sizeof(struct device_config));
+    if (ret != sizeof(struct device_config) || cfg->magic != CONFIG_MAGIC)
+    {
+        LOG_WRN("Keine gueltige Konfiguration im Flash -> lade Werkseinstellungen.");
+        config_set_default(cfg);
+        return save_config(cfg);
+    }
+
+    LOG_INF("Konfiguration erfolgreich aus NVS-Flash geladen.");
+    return 0;
+}
+
+void print_config(const struct device_config *cfg)
+{
+    if (cfg == NULL)
+    {
+        return;
+    }
+
+    LOG_INF("========== GERAETE-KONFIGURATION ==========");
+    LOG_INF("Name         : %s", cfg->device_name);
+
+    for (int i = 0; i < MAX_PHONE_NUMBERS; i++)
+    {
+        if (cfg->phone_numbers[i][0] != '\0')
         {
-            LOG_INF("[%d] Lat: %.6f, Lon %.6f, Genauigkeit: %.1f m, (Fix: JA)", i + 1, fix->latitude, fix->longitude, (double)fix->accuracy);
+            LOG_INF("Telefon %d    : %s", i + 1, cfg->phone_numbers[i]);
         }
         else
         {
-            LOG_INF("[%d] Lat: %.6f, Lon %.6f, Genauigkeit: %.1f m, (Fix: NEIN)", i + 1, fix->latitude, fix->longitude, (double)fix->accuracy);
+            LOG_INF("Telefon %d    : (nicht gesetzt)", i + 1);
         }
-        k_msleep(100);
     }
+
+    LOG_INF("Alarmmodus   : %s",
+            cfg->alarm_enabled ? "AN" : "AUS");
+    LOG_INF("Sensoren     : Shock=%s, Slope=%s, Hall=%s, Temp=%s",
+            cfg->shock_enabled ? "AN" : "AUS",
+            cfg->slope_enabled ? "AN" : "AUS",
+            cfg->hall_enabled ? "AN" : "AUS",
+            cfg->temp_enabled ? "AN" : "AUS");
+    LOG_INF("Schwellwerte : Shock-Sens=%u", cfg->shock_sensitivity);
+
+    LOG_INF("Zeitplan (%u Eintraege):", cfg->schedule.count);
+    for (int i = 0; i < cfg->schedule.count && i < MAX_SCHEDULE_ENTRIES; i++)
+    {
+        LOG_INF("  [%d] %02u:%02u Uhr",
+                i + 1, cfg->schedule.entries[i].hour, cfg->schedule.entries[i].minute);
+    }
+    LOG_INF("===========================================");
+}
+
+int reset_config(void)
+{
+    struct device_config defaults;
+    config_set_default(&defaults);
+    LOG_WRN("Konfiguration wird auf Werkseinstellungen zurueckgesetzt...");
+    return save_config(&defaults);
 }
