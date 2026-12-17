@@ -4,9 +4,7 @@
 
 **Projektname**: Janet (Just A Neatly Engineered Tracker)
 
-![Unser Logo](logo.jpeg)
-
-![Unser Logo2](logo2.jpeg)
+![Unser Logo](logo2.jpeg)
 ---
 
 ## Highlights & Hauptfunktionen
