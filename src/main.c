@@ -10,26 +10,13 @@
 #include "time.h"
 #include "sms.h"
 
-#define HANDYNUMMER "+491604628520"
-#define HANDYNUMMER2 "+491738911605"
+#define MESSAGE_WINDOW_MS (60 * 1000) /* 60 Sekunden Empfangsfenster fuer gepufferte SMS */
 
 // Globale Zustandsvariablen
 static enum State state = boot;
 static enum WakeupReason wakeup_reason = none;
 static struct init_status hw_status;
-// static struct schedule_config schedule = {
-//     .count = 1,
-//     .entries = {
-//         {.hour = 12, .minute = 0}}
-
-// };
 static struct device_config config;
-// static struct hall_data hall;
-// static struct shock_data shock;
-// static struct akku_data akku;
-// double avg_temp;
-// static struct gps_data gps;
-// static struct time_data time;
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF); // Für Logging in diesem Modul (main.c) registrieren
 
@@ -41,10 +28,10 @@ void trigger_system_wakeup()
         k_sem_give(&system_wakeup_sem);
 }
 
-// enum WakeupReason main_get_wakeup_reason()
-// {
-//         return wakeup_reason;
-// }
+enum WakeupReason main_get_wakeup_reason()
+{
+        return wakeup_reason;
+}
 
 void main_set_wakeup_reason(enum WakeupReason reason)
 {
@@ -65,6 +52,7 @@ void main_set_state(enum State new_state)
 // Hauptschleife
 int main()
 {
+        LOG_INF("JANET gestartet");
         int ret = 0;
         while (1)
         {
@@ -72,6 +60,7 @@ int main()
                 {
                 case boot:
                 {
+                        LOG_INF("Boot Case");
                         ret = led_init();
                         hw_status.led_ok = (ret == 0);
                         if (hw_status.led_ok)
@@ -110,6 +99,7 @@ int main()
                                 main_set_state(error);
                         }
 
+                        load_config(&config);
                         print_config(&config);
                         sms_set_config_ptr(&config);
 
@@ -133,12 +123,13 @@ int main()
 
                         main_set_state(first_connect);
                         hw_status.led_ok = (ret == 0);
-                        led_off(LED_GN);
+                        led_off(LED_ALL);
                         break;
                 }
                 case first_connect:
 
                 {
+                        LOG_INF("firstconnect case");
                         led_blink(LED_GN, 1000);
 
                         /* 1. LTE-Verbindung aufbauen */
@@ -146,7 +137,7 @@ int main()
                         if (ret != 0)
                         {
                                 LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
-                                main_set_state(error);
+                                state = error;
                                 break;
                         }
                         LOG_INF("LTE verbunden!");
@@ -155,7 +146,6 @@ int main()
                         int64_t unix_time_ms = 0;
                         int time_ret = -EAGAIN;
 
-                        /* Kurz warten/wiederholen, da das Modem die NITZ-Zeit nach Connect oft minimal verzoegert liefert */
                         for (int attempt = 0; attempt < 5; attempt++)
                         {
                                 time_ret = date_time_now(&unix_time_ms);
@@ -182,7 +172,7 @@ int main()
                         {
                                 LOG_ERR("SMS-Modul konnte nicht gestartet werden!");
                                 hw_status.sms_ok = false;
-                                main_set_state(error);
+                                state = error;
                                 break;
                         }
                         hw_status.sms_ok = true;
@@ -191,7 +181,7 @@ int main()
                         led_off(LED_ALL);
                         led_on(LED_GN);
 
-                        LOG_INF("Warte 10 Minuten auf Konfigurations-SMS...");
+                        LOG_INF("Warte 10 Minuten auf Konfigurations-SMS (oder 'START' zum Ueberspringen)...");
 
                         /* 4. 10-Minuten-Timer starten (600.000 ms) */
                         int64_t end_time_ms = k_uptime_get() + (10 * 60 * 1000);
@@ -204,69 +194,25 @@ int main()
                                         break;
                                 }
 
-                                /* Schlaeft bis zum Timer-Ablauf oder bis eine SMS-Aktion weckt */
+                                /* Schlaeft bis zum Timer-Ablauf oder bis eine SMS-Aktion (START/REBOOT) weckt */
                                 k_sem_take(&system_wakeup_sem, K_MSEC(remaining_ms));
 
-                                char sender[PHONE_NUM_MAX_LEN] = {0};
-                                enum sms_action act = sms_get_pending_action(sender, sizeof(sender));
+                                enum sms_action act = sms_get_pending_action(NULL, 0);
 
-                                if (act == SMS_ACT_REBOOT)
+                                if (act == SMS_ACT_START)
+                                {
+                                        LOG_INF("START per SMS empfangen -> ueberspringe restliche Wartezeit.");
+                                        break;
+                                }
+                                else if (act == SMS_ACT_REBOOT)
                                 {
                                         LOG_WRN("Reboot per SMS angefordert!");
                                         k_msleep(500);
                                         sys_reboot(SYS_REBOOT_COLD);
                                 }
-                                else if (act == SMS_ACT_GET_POS)
-                                {
-                                        struct gps_data gps = {0};
-                                        char msg[160];
-
-                                        if (hw_status.gps_ok && get_location(&gps) == 0 && gps.has_fix)
-                                        {
-                                                snprintf(msg, sizeof(msg),
-                                                         "%s POS: %.6f, %.6f (+/- %.1fm)",
-                                                         config.device_name, gps.latitude, gps.longitude, (double)gps.accuracy);
-                                        }
-                                        else
-                                        {
-                                                snprintf(msg, sizeof(msg), "%s POS: Kein GPS-Fix verfuegbar", config.device_name);
-                                        }
-                                        sms_send_message(sender, msg);
-                                }
-                                else if (act == SMS_ACT_GET_STATUS)
-                                {
-                                        struct akku_data akku = {0};
-                                        struct shock_data shock = {0};
-                                        char msg[200];
-
-                                        if (hw_status.akku_ok)
-                                        {
-                                                akku_read(&akku);
-                                        }
-                                        if (hw_status.shock_ok)
-                                        {
-                                                shock_read(&shock);
-                                        }
-
-                                        snprintf(msg, sizeof(msg),
-                                                 "%s STATUS: Akku %.0f%% | T %.1fC | Alarm:%s | Sens S:%d SL:%d H:%d T:%d | HW F:%d S:%d H:%d G:%d",
-                                                 config.device_name,
-                                                 akku.percent,
-                                                 shock.temp,
-                                                 config.alarm_enabled ? "AN" : "AUS",
-                                                 config.shock_enabled,
-                                                 config.slope_enabled,
-                                                 config.hall_enabled,
-                                                 config.temp_enabled,
-                                                 hw_status.flash_ok,
-                                                 hw_status.shock_ok,
-                                                 hw_status.hall_ok,
-                                                 hw_status.gps_ok);
-                                        sms_send_message(sender, msg);
-                                }
                         }
 
-                        /* 5. Timer abgelaufen -> Sensoren gemaess aktiver Konfiguration scharfschalten */
+                        /* 5. Sensoren gemaess aktiver Konfiguration scharfschalten */
                         LOG_INF("First Connect beendet. Uebernehme Konfiguration:");
                         print_config(&config);
 
@@ -282,13 +228,246 @@ int main()
                                 hall_int_enable(config.hall_enabled);
                         }
 
-                        /* 6. In den naechsten Zustand wechseln */
+                        /* 6. Mobilfunk fuer Stromsparen abschalten und in naechsten Zustand wechseln */
                         led_off(LED_ALL);
+
+                        /* Modem komplett ausschalten -> spart maximal Strom im Tickless Idle (sleep) */
+                        lte_lc_power_off();
+                        main_set_state(sleep);
+
+                        break;
+                }
+                case sleep:
+                {
+                        LOG_INF("Sleep case");
+                        led_off(LED_ALL);
+                        lte_lc_power_off();
+                        int64_t sleep_sec = calc_2_next_schedule(&config.schedule);
+                        main_set_wakeup_reason(none);
+                        k_sem_reset(&system_wakeup_sem);
+
+                        int sem_ret;
+                        if (sleep_sec > 0)
+                        {
+                                LOG_INF("Schlafe %lld Sekunden bis zum naechsten Zeitplan...", sleep_sec);
+                                sem_ret = k_sem_take(&system_wakeup_sem, K_SECONDS(sleep_sec));
+                        }
+                        else
+                        {
+                                LOG_WRN("Kein aktiver Zeitplan / Zeit nicht synchron -> warte auf Taster oder Sensor-Interrupt.");
+                                sem_ret = k_sem_take(&system_wakeup_sem, K_FOREVER);
+                        }
+
+                        /* 6. Aufwachgrund auswerten und naechsten State festlegen */
+                        if (sem_ret == -EAGAIN)
+                        {
+                                /* Semaphor-Timeout abgelaufen -> geplanter Aufwachzeitpunkt erreicht */
+                                main_set_wakeup_reason(scheduled);
+                        }
+
+                        enum WakeupReason reason = main_get_wakeup_reason();
+
+                        switch (reason)
+                        {
+                        case scheduled:
+                        case button_short:
+                                LOG_INF("Aufgewacht: Kurzer Tastendruck -> wechsle zu message");
+                                state = message;
+                                break;
+
+                        case button_long:
+                                LOG_INF("Aufgewacht: Langer Tastendruck -> wechsle zu transport");
+                                state = transport;
+                                break;
+
+                        case threshold:
+                                LOG_WRN("Aufgewacht: Schwellwert ueberschritten -> wechsle zu alarm");
+                                state = alarm;
+                                break;
+
+                        case none:
+                        default:
+                                LOG_WRN("Unbekannter Aufwachgrund (%d) -> bleibe in sleep", reason);
+                                state = sleep;
+                                break;
+                        }
+
+                        break;
+                }
+                case message:
+                {
+                        LOG_INF("message case");
+                        led_off(LED_ALL);
+                        led_blink(LED_GN, 1000);
+
+                        /* 1. LTE-Verbindung aufbauen, damit gepufferte SMS zugestellt werden koennen */
+                        int ret = lte_lc_connect();
+                        if (ret != 0)
+                        {
+                                LOG_ERR("LTE-Verbindung in message fehlgeschlagen (%d)", ret);
+                                led_off(LED_ALL);
+                                lte_lc_power_off();
+                                main_set_state(sleep);
+                                break;
+                        }
+
+                        /* Gruen dauerhaft an: Mobilfunk aktiv, eingehende SMS werden empfangen */
+                        led_off(LED_ALL);
+                        led_on(LED_GN);
+
+                        /* 2. Empfangsfenster fuer gepufferte Konfigurations-SMS (SET ..., GET CONFIG, START, REBOOT) */
+                        LOG_INF("Warte %d Sekunden auf eingehende/gepufferte SMS vor Datenerfassung...", MESSAGE_WINDOW_MS / 1000);
+                        int64_t end_time_ms = k_uptime_get() + MESSAGE_WINDOW_MS;
+
+                        while (k_uptime_get() < end_time_ms)
+                        {
+                                int64_t remaining_ms = end_time_ms - k_uptime_get();
+                                if (remaining_ms <= 0)
+                                {
+                                        break;
+                                }
+
+                                k_sem_take(&system_wakeup_sem, K_MSEC(remaining_ms));
+
+                                enum sms_action act = sms_get_pending_action(NULL, 0);
+                                if (act == SMS_ACT_START)
+                                {
+                                        LOG_INF("START per SMS empfangen -> beende Empfangsfenster vorzeitig.");
+                                        break;
+                                }
+                                else if (act == SMS_ACT_REBOOT)
+                                {
+                                        LOG_WRN("Reboot per SMS angefordert!");
+                                        k_msleep(500);
+                                        sys_reboot(SYS_REBOOT_COLD);
+                                }
+                        }
+
+                        /* 3. Lokale Sensordaten gemaess (ggf. aktualisierter) Konfiguration erfassen */
+                        struct akku_data akku = {0};
+                        struct shock_data shock = {0};
+                        struct hall_data hall = {0};
+                        struct gps_data gps = {0};
+                        double avg_temp = 0.0;
+
+                        if (hw_status.akku_ok)
+                        {
+                                akku_read(&akku);
+                        }
+
+                        if (hw_status.shock_ok && (config.slope_enabled || config.temp_enabled))
+                        {
+                                /* Falls Accelerometer im Power-Down war, fuer Messung kurz aktivieren */
+                                if (!config.shock_enabled && !config.slope_enabled)
+                                {
+                                        shock_set_power(true);
+                                        k_msleep(25);
+                                }
+                                shock_read(&shock);
+                        }
+
+                        if (hw_status.hall_ok && (config.hall_enabled || config.temp_enabled))
+                        {
+                                hall_read(&hall);
+                        }
+
+                        if (config.temp_enabled && hw_status.shock_ok && hw_status.hall_ok)
+                        {
+                                get_temp(hall.temp, shock.temp, &avg_temp);
+                        }
+                        else if (config.temp_enabled && hw_status.shock_ok)
+                        {
+                                avg_temp = shock.temp;
+                        }
+                        else if (config.temp_enabled && hw_status.hall_ok)
+                        {
+                                avg_temp = hall.temp;
+                        }
+
+                        /* 4. GNSS-Position ermitteln (LTE kurz offline schalten, damit GNSS nicht blockiert wird) */
+                        if (hw_status.gps_ok)
+                        {
+                                lte_lc_offline();
+                                get_location(&gps); /* Setzt bei gueltigem Fix in gps.c automatisch die Systemzeit */
+                                ret = lte_lc_connect();
+                                if (ret != 0)
+                                {
+                                        LOG_ERR("LTE-Wiederverbindung nach GPS fehlgeschlagen (%d)", ret);
+                                        led_off(LED_ALL);
+                                        lte_lc_power_off();
+                                        state = config.alarm_enabled ? sleep : transport;
+                                        break;
+                                }
+                        }
+
+                        /* Uhrzeit nur dann per Mobilfunk nachsynchronisieren, wenn kein GPS-Fix gefunden wurde */
+                        if (!gps.has_fix)
+                        {
+                                int64_t unix_time_ms = 0;
+                                if (date_time_now(&unix_time_ms) == 0)
+                                {
+                                        set_time_unix(unix_time_ms / 1000);
+                                        LOG_INF("Kein GPS-Fix -> Systemzeit per Mobilfunk-Fallback gesetzt:");
+                                        print_current_time();
+                                }
+                                else
+                                {
+                                        LOG_WRN("Weder GPS-Fix noch Mobilfunk-Zeit verfuegbar.");
+                                }
+                        }
+
+                        /* 5. Status-SMS zusammenbauen (nur aktivierte Sensoren anhaengen) */
+                        char msg[240];
+                        int offset = snprintf(msg, sizeof(msg),
+                                              "%s\nAkku: %.0f%% (%umV)",
+                                              config.device_name,
+                                              akku.percent,
+                                              akku.voltage_mv);
+
+                        if (config.temp_enabled && offset > 0 && offset < (int)sizeof(msg))
+                        {
+                                offset += snprintf(msg + offset, sizeof(msg) - offset,
+                                                   "\nTemp: %.1fC", avg_temp);
+                        }
+
+                        if (config.slope_enabled && hw_status.shock_ok && offset > 0 && offset < (int)sizeof(msg))
+                        {
+                                offset += snprintf(msg + offset, sizeof(msg) - offset,
+                                                   "\nNeig: P=%.1f R=%.1f", shock.pitch, shock.roll);
+                        }
+
+                        if (config.hall_enabled && hw_status.hall_ok && offset > 0 && offset < (int)sizeof(msg))
+                        {
+                                offset += snprintf(msg + offset, sizeof(msg) - offset,
+                                                   "\nMag: %.1fmT (%s)",
+                                                   hall.b_total,
+                                                   (hall.attached == 'y') ? "haftet" : "frei");
+                        }
+
+                        if (offset > 0 && offset < (int)sizeof(msg))
+                        {
+                                if (gps.has_fix)
+                                {
+                                        snprintf(msg + offset, sizeof(msg) - offset,
+                                                 "\nPos: %.6f,%.6f (+/-%.0fm)",
+                                                 gps.latitude, gps.longitude, (double)gps.accuracy);
+                                }
+                                else
+                                {
+                                        snprintf(msg + offset, sizeof(msg) - offset, "\nPos: kein Fix");
+                                }
+                        }
+
+                        /* Status-SMS an alle hinterlegten Nummern senden */
+                        sms_send_to_all(msg);
+
+                        /* 6. Aufraeumen, Modem ausschalten und naechsten Zustand waehlen */
+                        led_off(LED_ALL);
+                        lte_lc_power_off();
+
                         main_set_state(sleep);
                         break;
                 }
-        
-
                 default:
                         break;
                 }

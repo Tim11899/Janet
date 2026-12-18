@@ -33,4 +33,4 @@ void set_time_utc(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8
 void set_time_unix(int64_t timestamp_secs);
 int get_current_time(struct time_data *data);
 void print_current_time();
-uint32_t calc_2_next_schedule(const struct schedule_config *cfg);
+int64_t calc_2_next_schedule(const struct schedule_config *cfg);

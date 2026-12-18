@@ -29,17 +29,18 @@ static struct gpio_callback hall_cb_data;
 #define CONV_STATUS 0x18     // Bit 0: RESULT_STATUS (1 = bereit zum Lesen)
 
 // Konfigurations-Werte für Register
-#define D_CONF_1 0b00010100       // 32x Averaging
-#define D_CONF_2_SLEEP 0b00000001 // THR_HYST=000b, Low-Power, Sleep-Mode (01b)
-#define D_CONF_2_TRIG 0b00000010  // THR_HYST=000b, Low-Power, Trigger/Continuous (10b)
-#define D_CONF_2_WS 0b00000011    // THR_HYST=000b, Low-Power, Wake-up & Sleep Mode (11b)
-#define S_CONF_1 0b01111001       // Basiswert SENSOR_CONFIG_2: THRX_COUNT=0 (1 Crossing), +-40mT; Bit 5 (MAG_THR_DIR) wird dynamisch gesetzt
-#define S_CONF_2_BASE 0b00000000  // Basiswert SENSOR_CONFIG_2: THRX_COUNT=0 (1 Crossing), +-40mT; Bit 5 (MAG_THR_DIR) wird dynamisch gesetzt
-#define MAG_THR_DIR_BIT BIT(5)    // 1 = Feld unter Schwellwert, 0 = Feld ueber Schwellwert
-#define T_CONF 0b00000001         // Temperatur Channel aktivieren
-#define I_CONF_1_EN 0b01100100    // 0x64: Threshold-Interrupt als 10us Puls auf INT-Pin, Bit 0 = 1 (MASK_INTB -> INT-Pin deaktiviert)
-#define I_CONF_1_DIS 0b00000001   // 0x01: INT-Pin deaktiviert
-#define IS_READY 0b00000001       // Bitmuster fuer Messung fertig
+#define D_CONF_1 0b00010100         // 32x Averaging
+#define D_CONF_2_STANDBY 0b00000000 // THR_HYST=000b, Low-Power, Standby-Mode (00b)
+#define D_CONF_2_SLEEP 0b00000001   // THR_HYST=000b, Low-Power, Sleep-Mode (01b)
+#define D_CONF_2_TRIG 0b00000010    // THR_HYST=000b, Low-Power, Trigger/Continuous (10b)
+#define D_CONF_2_WS 0b00000011      // THR_HYST=000b, Low-Power, Wake-up & Sleep Mode (11b)
+#define S_CONF_1 0b01111001         // MAG_CH_EN=0111b (X,Y,Z), SLEEPTIME=1001b (1000ms)
+#define S_CONF_2_BASE 0b00000000    // Basiswert SENSOR_CONFIG_2: THRX_COUNT=0 (1 Crossing), +-40mT; Bit 5 (MAG_THR_DIR) wird dynamisch gesetzt
+#define MAG_THR_DIR_BIT BIT(5)      // 1 = Feld unter Schwellwert, 0 = Feld ueber Schwellwert
+#define T_CONF 0b00000001           // Temperatur Channel aktivieren
+#define I_CONF_1_EN 0b01100100      // 0x64: Threshold-Interrupt als 10us Puls auf INT-Pin
+#define I_CONF_1_DIS 0b00000001     // 0x01: INT-Pin deaktiviert
+#define IS_READY 0b00000001         // Bitmuster fuer Messung fertig
 
 // Standard-Schwellwert fuer Z-Achse (TMAG parallel zur Haftflaeche -> Z zeigt vom Untergrund weg)
 // Bei +-40mT (TMAG5273A1) gilt: 1 LSB = 40 / 128 = 0,3125 mT
@@ -58,18 +59,18 @@ static struct gpio_callback hall_cb_data;
 
 static bool hall_int_active = false;
 
-// Hilfsfunktion: Mehrfacher Schreibversuch, da TMAG beim Aufwachen aus Sleep das erste ACK auslaesst
+// Hilfsfunktion: Mehrfacher Schreibversuch, da TMAG beim Aufwachen aus Sleep/W&S das erste ACK auslassen kann
 static int tmag_write_reg(uint8_t reg, uint8_t val)
 {
-    int ret;
-    for (int i = 0; i < 3; i++)
+    int ret = -EIO;
+    for (int i = 0; i < 5; i++)
     {
         ret = i2c_reg_write_byte_dt(&hall_i2c, reg, val);
         if (ret == 0)
         {
             return 0;
         }
-        k_usleep(100);
+        k_usleep(500);
     }
     return ret;
 }
@@ -170,16 +171,19 @@ int hall_set_threshold(enum hall_axis axis, int8_t threshold_mt, bool trigger_be
     uint8_t z_val = (axis == HALL_AXIS_Z) ? code : 0x00;
 
     ret = tmag_write_reg(X_THR_CONFIG, x_val);
-    if (ret != 0) return ret;
+    if (ret != 0)
+        return ret;
 
     ret = tmag_write_reg(Y_THR_CONFIG, y_val);
-    if (ret != 0) return ret;
+    if (ret != 0)
+        return ret;
 
     ret = tmag_write_reg(Z_THR_CONFIG, z_val);
-    if (ret != 0) return ret;
+    if (ret != 0)
+        return ret;
 
-    const char *axis_name = (axis == HALL_AXIS_X) ? "X" :
-                            (axis == HALL_AXIS_Y) ? "Y" : "Z";
+    const char *axis_name = (axis == HALL_AXIS_X) ? "X" : (axis == HALL_AXIS_Y) ? "Y"
+                                                                                : "Z";
     LOG_INF("Hall-Schwellwert: Achse=%s, %d mT (Code=0x%02x), Richtung=%s",
             axis_name, threshold_mt, code,
             trigger_below ? "UNTER Schwelle" : "UEBER Schwelle");
@@ -199,15 +203,18 @@ int hall_int_enable(bool enable)
     if (enable)
     {
         ret = tmag_write_reg(INT_CONFIG_1, I_CONF_1_EN);
-        if (ret != 0) return ret;
+        if (ret != 0)
+            return ret;
 
         ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_WS);
-        if (ret != 0) return ret;
+        if (ret != 0)
+            return ret;
 
         if (gpio_is_ready_dt(&hall_int_pin))
         {
             ret = gpio_pin_interrupt_configure_dt(&hall_int_pin, GPIO_INT_EDGE_TO_ACTIVE);
-            if (ret < 0) return ret;
+            if (ret < 0)
+                return ret;
         }
 
         hall_int_active = true;
@@ -218,14 +225,17 @@ int hall_int_enable(bool enable)
         if (gpio_is_ready_dt(&hall_int_pin))
         {
             ret = gpio_pin_interrupt_configure_dt(&hall_int_pin, GPIO_INT_DISABLE);
-            if (ret < 0) return ret;
+            if (ret < 0)
+                return ret;
         }
 
         ret = tmag_write_reg(INT_CONFIG_1, I_CONF_1_DIS);
-        if (ret != 0) return ret;
+        if (ret != 0)
+            return ret;
 
         ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_SLEEP);
-        if (ret != 0) return ret;
+        if (ret != 0)
+            return ret;
 
         hall_int_active = false;
         LOG_INF("Hall-Ueberwachung deaktiviert (Sleep-Mode).");
@@ -298,37 +308,91 @@ int hall_read(struct hall_data *data)
 {
     if (data == NULL)
     {
+        LOG_ERR("hall_read: Ungueltiger Zeiger (data == NULL)!");
         return -EINVAL;
     }
 
-    int ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_TRIG);
+    if (!i2c_is_ready_dt(&hall_i2c))
+    {
+        LOG_ERR("hall_read: I2C-Bus fuer TMAG5273 ist nicht bereit!");
+        return -ENODEV;
+    }
+
+    /* 1. Sensor aus Sleep / W&S sicher in Standby (00b) wecken, damit Registerzugriff aktiv ist */
+    int ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_STANDBY);
     if (ret != 0)
     {
-        LOG_ERR("Fehler beim Triggern der Messung: %d", ret);
+        LOG_ERR("hall_read: Aufwecken in Standby-Mode fehlgeschlagen (ret=%d)!", ret);
+        return ret;
+    }
+    k_msleep(5); /* Tstart_sleep sicher abwarten */
+
+    /* 2. Messung im Continuous Mode (10b) starten */
+    ret = tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_TRIG);
+    if (ret != 0)
+    {
+        LOG_ERR("hall_read: Starten der Messung (Continuous Mode) fehlgeschlagen (ret=%d)!", ret);
+        int sleep_ret = tmag_write_reg(DEVICE_CONFIG_2, hall_int_active ? D_CONF_2_WS : D_CONF_2_SLEEP);
+        if (sleep_ret != 0)
+        {
+            LOG_ERR("hall_read: Ruecksetzen in Sleep/W&S nach Trigger-Fehler fehlgeschlagen (ret=%d)!", sleep_ret);
+        }
         return ret;
     }
 
-    int timeout = 20;
+    /* 3. Auf RESULT_STATUS (Bit 0) warten (bei 32x Avg + Temp bis zu 50 ms Puffer) */
+    int timeout = 50;
     uint8_t status = 0;
     do
     {
         k_msleep(1);
-        i2c_reg_read_byte_dt(&hall_i2c, CONV_STATUS, &status);
+        ret = i2c_reg_read_byte_dt(&hall_i2c, CONV_STATUS, &status);
+        if (ret != 0)
+        {
+            LOG_WRN("hall_read: I2C-Fehler beim Lesen von CONV_STATUS (ret=%d, Rest-Timeout=%d)", ret, timeout);
+        }
         timeout--;
-    } while (timeout > 0 && !(status & IS_READY));
+    } while (timeout > 0 && (ret != 0 || !(status & IS_READY)));
 
     if (timeout == 0)
     {
-        LOG_ERR("TMAG Timeout beim Lesen");
+        uint8_t dc1 = 0, dc2 = 0, sc1 = 0, tc = 0, dev_status = 0;
+        int r1 = i2c_reg_read_byte_dt(&hall_i2c, DEVICE_CONFIG_1, &dc1);
+        int r2 = i2c_reg_read_byte_dt(&hall_i2c, DEVICE_CONFIG_2, &dc2);
+        int r3 = i2c_reg_read_byte_dt(&hall_i2c, SENSOR_CONFIG_1, &sc1);
+        int r4 = i2c_reg_read_byte_dt(&hall_i2c, T_CONFIG, &tc);
+        int r5 = i2c_reg_read_byte_dt(&hall_i2c, 0x1C, &dev_status); /* DEVICE_STATUS */
+
+        LOG_ERR("hall_read: TMAG Timeout! CONV_STATUS=0x%02x (last_ret=%d) | DEV_STATUS=0x%02x (r5=%d)",
+                status, ret, dev_status, r5);
+        LOG_ERR("hall_read: Register-Dump: DC1=0x%02x(%d) DC2=0x%02x(%d) SC1=0x%02x(%d) TC=0x%02x(%d)",
+                dc1, r1, dc2, r2, sc1, r3, tc, r4);
+
+        uint8_t dbg_buf[8] = {0};
+        int r_dbg = i2c_burst_read_dt(&hall_i2c, T_MSB_RESULT, dbg_buf, sizeof(dbg_buf));
+        LOG_ERR("hall_read: Rohdaten trotz Timeout (r=%d): T=%02x%02x X=%02x%02x Y=%02x%02x Z=%02x%02x",
+                r_dbg, dbg_buf[0], dbg_buf[1], dbg_buf[2], dbg_buf[3],
+                dbg_buf[4], dbg_buf[5], dbg_buf[6], dbg_buf[7]);
+
+        int sleep_ret = tmag_write_reg(DEVICE_CONFIG_2, hall_int_active ? D_CONF_2_WS : D_CONF_2_SLEEP);
+        if (sleep_ret != 0)
+        {
+            LOG_ERR("hall_read: Ruecksetzen in Sleep/W&S nach Timeout fehlgeschlagen (ret=%d)!", sleep_ret);
+        }
         return -ETIMEDOUT;
     }
 
+    /* 4. Temperatur + X/Y/Z (8 Bytes ab T_MSB_RESULT) per Burst-Read auslesen */
     uint8_t buffer[8];
-
-    ret = i2c_burst_read_dt(&hall_i2c, T_MSB_RESULT, buffer, 8);
+    ret = i2c_burst_read_dt(&hall_i2c, T_MSB_RESULT, buffer, sizeof(buffer));
     if (ret != 0)
     {
-        LOG_ERR("I2C Burst-Read fehlgeschlagen: %d", ret);
+        LOG_ERR("hall_read: I2C Burst-Read der Ergebnisregister fehlgeschlagen (ret=%d)!", ret);
+        int sleep_ret = tmag_write_reg(DEVICE_CONFIG_2, hall_int_active ? D_CONF_2_WS : D_CONF_2_SLEEP);
+        if (sleep_ret != 0)
+        {
+            LOG_ERR("hall_read: Ruecksetzen in Sleep/W&S nach Burst-Read-Fehler fehlgeschlagen (ret=%d)!", sleep_ret);
+        }
         return ret;
     }
 
@@ -347,8 +411,8 @@ int hall_read(struct hall_data *data)
 
     data->temp = T_SENS_T0 + ((double)(raw_temp - T_ADC_T0) / T_ADC_RES);
 
-    LOG_INF("Hall-Achsen: X=%.2f mT, Y=%.2f mT, Z=%.2f mT (Total=%.2f mT)",
-            b_x, b_y, b_z, data->b_total);
+    LOG_INF("Hall-Achsen: X=%.2f mT, Y=%.2f mT, Z=%.2f mT (Total=%.2f mT), Temp=%.2f C",
+            b_x, b_y, b_z, data->b_total, data->temp);
 
     double b_delta_temp = fabs(data->b_total - b_baseline);
     if (b_delta_temp >= b_delta)
@@ -360,14 +424,14 @@ int hall_read(struct hall_data *data)
         data->attached = 'n';
     }
 
-    // Nach dem Auslesen wieder in den vorherigen Modus zurueckkehren
-    if (hall_int_active)
+    /* 5. Nach dem Auslesen wieder in den vorherigen Modus zurueckkehren */
+    uint8_t target_mode = hall_int_active ? D_CONF_2_WS : D_CONF_2_SLEEP;
+    ret = tmag_write_reg(DEVICE_CONFIG_2, target_mode);
+    if (ret != 0)
     {
-        tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_WS);
-    }
-    else
-    {
-        tmag_write_reg(DEVICE_CONFIG_2, D_CONF_2_SLEEP);
+        LOG_ERR("hall_read: Fehler beim Zurueckschalten in %s-Mode (ret=%d)!",
+                hall_int_active ? "W&S" : "Sleep", ret);
+        return ret;
     }
 
     return 0;

@@ -8,11 +8,14 @@
 
 LOG_MODULE_REGISTER(app_sms, LOG_LEVEL_INF);
 
-#define SMS_RX_BUF_SIZE   256
-#define SMS_RESP_BUF_SIZE 320
+#define SMS_RX_BUF_SIZE 256
+#define SMS_RESP_BUF_SIZE 512
 
 static int sms_handle = -1;
 static struct device_config *active_cfg = NULL;
+
+/* Merkt sich den per SET ATTACHED gesetzten Zustand (-1 = Standard/wie MAGNET) */
+static int8_t attached_override = -1;
 
 /* Puffer fuer asynchrone Verarbeitung in der System-Workqueue */
 static struct k_work sms_rx_work;
@@ -210,7 +213,8 @@ static bool is_sender_authorized(const char *sender)
 /* =========================================================================
  * Parser fuer einzelne Befehlszeilen
  * ========================================================================= */
-static void handle_single_command(char *line, const char *sender, char *resp, size_t resp_size, bool *cfg_changed)
+static void handle_single_command(char *line, const char *sender, char *resp, size_t resp_size,
+                                  bool *cfg_changed, bool *wake_main)
 {
     char *cmd = trim_whitespace(line);
     if (*cmd == '\0')
@@ -219,24 +223,6 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
     }
 
     /* --- Steuer- und Abfragebefehle (ohne '=') --- */
-    if (equals_ignore_case(cmd, "GET STATUS"))
-    {
-        pending_action = SMS_ACT_GET_STATUS;
-        strncpy(pending_sender, sender, PHONE_NUM_MAX_LEN - 1);
-        pending_sender[PHONE_NUM_MAX_LEN - 1] = '\0';
-        trigger_system_wakeup();
-        return;
-    }
-
-    if (equals_ignore_case(cmd, "GET POS"))
-    {
-        pending_action = SMS_ACT_GET_POS;
-        strncpy(pending_sender, sender, PHONE_NUM_MAX_LEN - 1);
-        pending_sender[PHONE_NUM_MAX_LEN - 1] = '\0';
-        trigger_system_wakeup();
-        return;
-    }
-
     if (equals_ignore_case(cmd, "GET CONFIG"))
     {
         if (active_cfg == NULL)
@@ -244,35 +230,64 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
             strncat(resp, "ERR: NO CFG\n", resp_size - strlen(resp) - 1);
             return;
         }
-        char buf[220];
+
+        const char *attached_str = (attached_override == 1)   ? "ON"
+                                   : (attached_override == 0) ? "OFF"
+                                                              : (active_cfg->hall_enabled ? "ON(auto)" : "OFF(auto)");
+
+        char buf[260];
         snprintf(buf, sizeof(buf),
-                 "NAME=%s\nALARM=%s\nT1=%s\nT2=%s\nT3=%s\nTEMP=%s\nMAG=%s\nSLOPE=%s\nSHOCK=%s(S%u)\n",
-                 active_cfg->device_name,
-                 active_cfg->alarm_enabled ? "ON" : "OFF",
+                 "NAME=%s\n"
+                 "TEL1=%s\n"
+                 "TEL2=%s\n"
+                 "TEL3=%s\n"
+                 "ALARM=%s\n"
+                 "TEMP=%s\n"
+                 "MAGNET=%s\n"
+                 "ATTACHED=%s\n"
+                 "SLOPE=%s\n"
+                 "SHOCK=%s\n"
+                 "SHOCK_SENS=%u\n",
+                 active_cfg->device_name[0] ? active_cfg->device_name : "-",
                  active_cfg->phone_numbers[0][0] ? active_cfg->phone_numbers[0] : "-",
                  active_cfg->phone_numbers[1][0] ? active_cfg->phone_numbers[1] : "-",
                  active_cfg->phone_numbers[2][0] ? active_cfg->phone_numbers[2] : "-",
+                 active_cfg->alarm_enabled ? "ON" : "OFF",
                  active_cfg->temp_enabled ? "ON" : "OFF",
                  active_cfg->hall_enabled ? "ON" : "OFF",
+                 attached_str,
                  active_cfg->slope_enabled ? "ON" : "OFF",
                  active_cfg->shock_enabled ? "ON" : "OFF",
                  active_cfg->shock_sensitivity);
         strncat(resp, buf, resp_size - strlen(resp) - 1);
 
-        /* Aktive Zeitplan-Eintraege kurz anhaengen */
-        for (int i = 0; i < active_cfg->schedule.count && i < MAX_SCHEDULE_ENTRIES; i++)
+        /* Alle 10 SLEEP-Slots mit Status (HH:MM oder OFF) ausgeben */
+        for (int i = 0; i < MAX_SCHEDULE_ENTRIES; i++)
         {
-            if (active_cfg->schedule.entries[i].hour <= 23)
+            char tbuf[24];
+            if (i < active_cfg->schedule.count && active_cfg->schedule.entries[i].hour <= 23)
             {
-                char tbuf[20];
-                snprintf(tbuf, sizeof(tbuf), "S%d=%02u:%02u ",
+                snprintf(tbuf, sizeof(tbuf), "SLEEP%d=%02u:%02u\n",
                          i + 1,
                          active_cfg->schedule.entries[i].hour,
                          active_cfg->schedule.entries[i].minute);
-                strncat(resp, tbuf, resp_size - strlen(resp) - 1);
             }
+            else
+            {
+                snprintf(tbuf, sizeof(tbuf), "SLEEP%d=OFF\n", i + 1);
+            }
+            strncat(resp, tbuf, resp_size - strlen(resp) - 1);
         }
-        strncat(resp, "\n", resp_size - strlen(resp) - 1);
+        return;
+    }
+
+    if (equals_ignore_case(cmd, "START"))
+    {
+        pending_action = SMS_ACT_START;
+        strncpy(pending_sender, sender, PHONE_NUM_MAX_LEN - 1);
+        pending_sender[PHONE_NUM_MAX_LEN - 1] = '\0';
+        strncat(resp, "OK: START\n", resp_size - strlen(resp) - 1);
+        *wake_main = true;
         return;
     }
 
@@ -282,7 +297,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
         strncpy(pending_sender, sender, PHONE_NUM_MAX_LEN - 1);
         pending_sender[PHONE_NUM_MAX_LEN - 1] = '\0';
         strncat(resp, "OK: REBOOT\n", resp_size - strlen(resp) - 1);
-        trigger_system_wakeup();
+        *wake_main = true;
         return;
     }
 
@@ -291,6 +306,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
         if (active_cfg != NULL)
         {
             config_set_default(active_cfg);
+            attached_override = -1;
             *cfg_changed = true;
             strncat(resp, "OK: RESET_CFG\n", resp_size - strlen(resp) - 1);
         }
@@ -440,6 +456,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
         if (parse_bool_val(val, &on))
         {
             hall_int_enable(on);
+            attached_override = on ? 1 : 0;
             strncat(resp, on ? "OK: ATTACHED=ON\n" : "OK: ATTACHED=OFF\n", resp_size - strlen(resp) - 1);
         }
         else
@@ -516,13 +533,14 @@ static void sms_rx_work_handler(struct k_work *work)
     char resp[SMS_RESP_BUF_SIZE];
     resp[0] = '\0';
     bool cfg_changed = false;
+    bool wake_main = false;
 
     /* Mehrere Befehle pro SMS (durch Zeilenumbruch getrennt) unterstuetzen */
     char *saveptr = NULL;
     char *line = strtok_r(rx_payload, "\r\n", &saveptr);
     while (line != NULL)
     {
-        handle_single_command(line, rx_sender, resp, sizeof(resp), &cfg_changed);
+        handle_single_command(line, rx_sender, resp, sizeof(resp), &cfg_changed, &wake_main);
         line = strtok_r(NULL, "\r\n", &saveptr);
     }
 
@@ -537,6 +555,13 @@ static void sms_rx_work_handler(struct k_work *work)
     }
 
     rx_busy = false;
+
+    /* Erst nach dem Speichern und Senden der Antwort-SMS main() aufwecken,
+     * damit ein direktes lte_lc_power_off() oder sys_reboot() die Antwort nicht abschneidet. */
+    if (wake_main)
+    {
+        trigger_system_wakeup();
+    }
 }
 
 /* =========================================================================

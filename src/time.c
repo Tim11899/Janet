@@ -215,57 +215,54 @@ void print_current_time(void)
 }
 
 // dynamische Wartezeit zum aufwachen berechnen
-uint32_t calc_2_next_schedule(const struct schedule_config *cfg)
+int64_t calc_2_next_schedule(const struct schedule_config *sched)
 {
-
-    if (cfg == NULL || cfg->count == 0)
+    if (sched == NULL || sched->count == 0)
     {
-        LOG_WRN("Kein Zeitplan aktiv");
-        return 3600;
+        return -1;
     }
 
     struct time_data now;
     if (get_current_time(&now) != 0)
     {
-        // Falls Zeit noch nicht synchronisiert
-        return 60;
+        LOG_WRN("calc_2_next_schedule: Uhrzeit noch nicht synchronisiert.");
+        return -1;
     }
 
-    // Aktuelle Uhrzeit berechnen in Sekunden seit Mitternacht
-    uint32_t current_sec_day = (now.hour * 3600) + (now.minute * 60) + now.second;
-    uint32_t min_secs_wait = 0xFFFFFFFF;
+    int32_t now_sec = ((int32_t)now.hour * 3600) + ((int32_t)now.minute * 60) + (int32_t)now.second;
+    int32_t min_diff_sec = -1;
 
-    uint8_t count = (cfg->count > MAX_SCHEDULE_ENTRIES) ? MAX_SCHEDULE_ENTRIES : cfg->count;
-
-    for (int i = 0; i < count; i++)
+    uint8_t limit = sched->count;
+    if (limit > MAX_SCHEDULE_ENTRIES)
     {
-        if (cfg->entries[i].hour > 23 || cfg->entries[i].minute > 59)
+        limit = MAX_SCHEDULE_ENTRIES;
+    }
+
+    for (uint8_t i = 0; i < limit; i++)
+    {
+        uint8_t h = sched->entries[i].hour;
+        uint8_t m = sched->entries[i].minute;
+
+        /* Ungueltige / deaktivierte Slots (z. B. hour == 255) ueberspringen */
+        if (h > 23 || m > 59)
         {
             continue;
         }
-        uint32_t schedule_time = (cfg->entries[i].hour * 3600) + (cfg->entries[i].minute * 60);
-        if (schedule_time > current_sec_day)
+
+        int32_t target_sec = ((int32_t)h * 3600) + ((int32_t)m * 60);
+        int32_t diff = target_sec - now_sec;
+
+        /* Liegt der Termin heute schon in der Vergangenheit, gilt er fuer morgen */
+        if (diff <= 0)
         {
-            // Zeitpunkt liegt noch in Zukunft
-            uint32_t diff = schedule_time - current_sec_day;
-            if (diff < min_secs_wait)
-            {
-                min_secs_wait = diff;
-            }
+            diff += 86400;
         }
-        else
+
+        if (min_diff_sec < 0 || diff < min_diff_sec)
         {
-            // Zeitpunkt war schon (+24h)
-            uint32_t diff = (24 * 3600 - current_sec_day) + schedule_time;
-            if (diff < min_secs_wait)
-            {
-                min_secs_wait = diff;
-            }
-        }
-        if(min_secs_wait==0xFFFFFFFF)
-        {
-            return 3600;
+            min_diff_sec = diff;
         }
     }
-    return min_secs_wait;
+
+    return (int64_t)min_diff_sec;
 }

@@ -2,6 +2,8 @@
 #include "gps.h"
 #include "time.h"
 
+#define TIMEOUT K_SECONDS(600)
+
 LOG_MODULE_REGISTER(gps, LOG_LEVEL_INF);
 
 // Binäres Semaphor zur Synchronisation zwischen Callback und get_location()
@@ -110,7 +112,7 @@ int gps_init(void)
 // Führt eine Positionsbestimmung durch 10 Minuten Timeout sollte passen
 int get_location(struct gps_data *data)
 {
-    k_timeout_t timeout = K_SECONDS(600);
+    k_timeout_t timeout = TIMEOUT;
     int ret;
 
     if (data == NULL)

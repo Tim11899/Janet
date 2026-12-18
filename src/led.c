@@ -42,13 +42,13 @@ static void bink_handler(struct k_work *work)
 {
     if (active_led == LED_RT || active_led == LED_ALL)
     {
-        LOG_INF("LED rot toggelt");
+        LOG_DBG("LED rot toggelt");
         gpio_pin_toggle_dt(&led_rt);
     }
 
     if (active_led == LED_GN || active_led == LED_ALL)
     {
-        LOG_INF("LED gruen toggelt");
+        LOG_DBG("LED gruen toggelt");
         gpio_pin_toggle_dt(&led_gn);
     }
     // toggelt die LEDS Aus -> An oder An -> Aus
