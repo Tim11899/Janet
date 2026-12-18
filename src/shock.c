@@ -20,10 +20,10 @@ static struct gpio_callback accel_cb_data;
 #define CTRL2_G 0x11     // Gyroskop. wird deaktiviert um energie zu sparen
 #define CTRL3_C 0x12     // Bit: 6 Register aktualisieren beim lesen, 2 Auto inkrement beim burst lesen
 #define CTRL5_C 0x14     // Bit: 7 Ultra Low Power
-#define TAP_CFG0 0x56    // Bit: 4 SLOPE_FDS (0 = Slope-Filter fuer Wake-Up)
+#define TAP_CFG0 0x56    // Bit: 4 SLOPE_FDS (0 = Slope-Filter für Wake-Up)
 #define TAP_CFG2 0x58    // Bit: 7 Interrupt enable, 6-5 sleep mode
 #define WAKE_UP_THS 0x5b // Bit: 5-0 WK_THS[5:0] (1 LSB = FS_XL / 64 = 31,25 mg bei +-2g)
-#define WAKE_UP_DUR 0x5c // Bit: 7 FreeFall Dauer Bit 5, 3-0 Wann sleepmode aktiv wird 1LSB = 512/ODR
+#define WAKE_UP_DUR 0x5c // Bit: 7 FreeFall Daür Bit 5, 3-0 Wann sleepmode aktiv wird 1LSB = 512/ODR
 #define MD1_CFG 0x5e     // FreeFall auf INT1 legen
 
 // Registerwerte zur Konfiguration
@@ -32,14 +32,14 @@ static struct gpio_callback accel_cb_data;
 #define CTRL2 0b00000000       // Gyroskop ausschalten
 #define CTRL3 0b01000100       // BDU aktiv, Auto-Inkrement an
 #define CTRL5 0b10000000       // Ultra Low Power einschalten
-#define CFG0_SLOPE 0b00000000  // Slope-Filter fuer Wake-Up aktiv (filtert 1g Erdbeschleunigung raus)
+#define CFG0_SLOPE 0b00000000  // Slope-Filter für Wake-Up aktiv (filtert 1g Erdbeschleunigung raus)
 #define CFG2 0b10100000        // Interrupts enabled, Inactivity-Sleep (12,5 Hz) aktiv
 #define CFG2_NO_INT 0b00100000 // Interrupts disabled, Inactivity-Sleep aktiv
 #define WU_DUR 0b00000001      // WAKE_DUR=0 (sofort bei 1 Spike), WAKE_THS_W=0 (FS/64), SLEEP_DUR=1 (~10s)
-#define MD1_WU 0b00100000      // INT1_WU (Wake-Up / Erschuetterung) auf INT1 routen
+#define MD1_WU 0b00100000      // INT1_WU (Wake-Up / Erschütterung) auf INT1 routen
 #define MD1_OFF 0b00000000     // Kein Routing auf INT1
 
-// Empfindlichkeitsstufen fuer WAKE_UP_THS (0x5B) bei FS = +-2 g (1 LSB = 31,25 mg Delta)
+// Empfindlichkeitsstufen für WAKE_UP_THS (0x5B) bei FS = +-2 g (1 LSB = 31,25 mg Delta)
 #define WU_SENS_LOW 0b00110000  // Level 1 (unempfindlich): ~1,50 g Delta (nur harter Aufprall) 48
 #define WU_SENS_MED 0b00011000  // Level 2 (mittel):        ~0,75 g Delta (Sturz/Landung) 24
 #define WU_SENS_HIGH 0b00001010 // Level 3 (empfindlich):   ~0,31 g Delta (leichter Stoss) 10
@@ -63,7 +63,7 @@ static struct gpio_callback accel_cb_data;
 static void shock_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
 {
     LOG_WRN("Interrupt ausgelöst");
-    main_set_wakeup_reason(threshold); // Setze den Aufwachgrund auf "threshold"
+    main_set_wakeup_reason(threshold); // Setze den Aufwachgrund auf "threshold" muss evtl noch angepasst werden
     trigger_system_wakeup();
 }
 
@@ -91,7 +91,7 @@ int shock_int_init()
     gpio_init_callback(&accel_cb_data, shock_isr, BIT(accel_int1.pin)); // Welche Fubktion beim Interrupt ausgelöst werden soll
     ret = gpio_add_callback(accel_int1.port, &accel_cb_data);
 
-    LOG_INF("Interrupt initialisiert");
+    LOG_DBG("Interrupt initialisiert");
 
     return ret;
 }
@@ -168,7 +168,7 @@ int shock_init()
         return ret;
     }
 
-    LOG_INF("LSM6DSOX-Sensor initialisiert (Wake-Up-Interrupt aktiv).");
+    LOG_DBG("LSM6DSOX-Sensor initialisiert (Wake-Up-Interrupt aktiv).");
 
     return 0;
 }
@@ -220,7 +220,7 @@ int shock_read(struct shock_data *data)
     data->pitch = atan2(raw_x, sqrt(raw_y * raw_y + raw_z * raw_z)) * rad2grad;
     data->roll = atan2(raw_y, sqrt(raw_x * raw_x + raw_z * raw_z)) * rad2grad;
 
-    LOG_INF("Daten bereit");
+    LOG_DBG("Daten bereit");
 
     return 0;
 }
@@ -245,7 +245,7 @@ int shock_set_sensitivity(uint8_t level)
         reg_val = WU_SENS_HIGH;
         break;
     default:
-        LOG_ERR("Ungueltige Shock-Sensitivitaet: %u (erlaubt: 1..3)", level);
+        LOG_ERR("Ungültige Shock-Sensitivitaet: %u (erlaubt: 1..3)", level);
         return -EINVAL;
     }
 
@@ -256,7 +256,7 @@ int shock_set_sensitivity(uint8_t level)
         return ret;
     }
 
-    LOG_INF("Erschuetterungs-Sensitivitaet auf Stufe %u gesetzt (WAKE_UP_THS=0x%02x).", level, reg_val);
+    LOG_DBG("Erschütterungs-Sensitivitaet auf Stufe %u gesetzt (WAKE_UP_THS=0x%02x).", level, reg_val);
     return 0;
 }
 
@@ -289,7 +289,7 @@ int shock_int_enable(bool enable)
                 return ret;
             }
         }
-        LOG_INF("Erschuetterungs-Interrupt (Wake-Up) aktiviert.");
+        LOG_DBG("Erschütterungs-Interrupt (Wake-Up) aktiviert.");
     }
     else
     {
@@ -311,7 +311,7 @@ int shock_int_enable(bool enable)
         {
             return ret;
         }
-        LOG_INF("Erschuetterungs-Interrupt (Wake-Up) deaktiviert.");
+        LOG_DBG("Erschütterungs-Interrupt (Wake-Up) deaktiviert.");
     }
 
     return 0;
@@ -332,6 +332,6 @@ int shock_set_power(bool active)
         return ret;
     }
 
-    LOG_INF("LSM6DSOX Accelerometer %s.", active ? "aktiviert (52 Hz)" : "in Power-Down versetzt");
+    LOG_DBG("LSM6DSOX Accelerometer %s.", active ? "aktiviert (52 Hz)" : "in Power-Down versetzt");
     return 0;
 }

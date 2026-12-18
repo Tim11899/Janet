@@ -40,7 +40,7 @@
 struct akku_data
 {
     uint16_t voltage_mv;
-    double percent;
+    uint8_t percent;
 };
 
 int akku_init();

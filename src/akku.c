@@ -14,33 +14,32 @@ LOG_MODULE_REGISTER(akku, LOG_LEVEL_INF); // Logging für Seriellen Monitor
 
 #define AKKU_AVAERAGE 10
 
-static const struct gpio_dt_spec akku_pin = GPIO_DT_SPEC_GET(akkupin, gpios); // Legt eine Struktur für den Pin an der den Mosfet schaltet an damit diese exakt angesprochen werden kann
-static const struct adc_dt_spec akku_adc = ADC_DT_SPEC_GET(DT_PATH(zephyr_user));   // Legt eine Struktur für den ADC an
+static const struct gpio_dt_spec akku_pin = GPIO_DT_SPEC_GET(akkupin, gpios);     // Legt eine Struktur für den Pin an der den Mosfet schaltet an damit diese exakt angesprochen werden kann
+static const struct adc_dt_spec akku_adc = ADC_DT_SPEC_GET(DT_PATH(zephyr_user)); // Legt eine Struktur für den ADC an
 
 // Hilfsfunktion für Prozentausgabe
-static double accu_percent(uint16_t voltage)
+static uint8_t akku_percent(uint16_t voltage)
 {
-    if (voltage >= 3280)
-        return 100.0;
+    if (voltage >= 3290)
+        return 100;
     else if (voltage >= 3260)
-        return 87.5;
-    else if (voltage >= 3240)
-        return 75.0;
-    else if (voltage >= 3220)
-        return 67.5;
-    else if (voltage >= 3200)
-        return 50.0;
-    else if (voltage >= 3180)
-        return 37.5;
-    else if (voltage >= 3120)
-        return 25.0;
-    else if (voltage >= 3000)
-        return 12.5;
+        return 90;
+    else if (voltage >= 3230)
+        return 80;
+    else if (voltage >= 3190)
+        return 70;
+    else if (voltage >= 3160)
+        return 60;
+    else if (voltage >= 3130)
+        return 50;
+    else if (voltage >= 3100)
+        return 40;
+    else if (voltage >= 3060)
+        return 30;
+    else if (voltage >= 3030)
+        return 20;
     else
-    {
-        // main_set_wakeup_reason(threshold);
-        return 6.0;
-    }
+        return 10;
 }
 
 int akku_init()
@@ -59,7 +58,7 @@ int akku_init()
         return ret;
     }
 
-    LOG_INF("Akkupin initialisiert (Pin: %d)", akku_pin.pin);
+    LOG_DBG("Akkupin initialisiert (Pin: %d)", akku_pin.pin);
 
     if (!adc_is_ready_dt(&akku_adc))
     {
@@ -74,7 +73,7 @@ int akku_init()
         return ret;
     }
 
-    LOG_INF("ADC initialisiert");
+    LOG_DBG("ADC initialisiert");
 
     return 0;
 }
@@ -98,7 +97,7 @@ int akku_read(struct akku_data *data)
         return ret;
     }
     else
-        LOG_INF("Akkupin eingeschaltet");
+        LOG_DBG("Akkupin eingeschaltet");
 
     k_usleep(100); // Kurz abwarten das sich alles stabilisiert
 
@@ -129,7 +128,7 @@ int akku_read(struct akku_data *data)
     }
 
     gpio_pin_set_dt(&akku_pin, OFF);
-    LOG_INF("Akkupin ausgeschaltet");
+    LOG_DBG("Akkupin ausgeschaltet");
 
     int16_t avg_raw = (int16_t)(sum_val / AKKU_AVAERAGE);
     val_mv = (int32_t)avg_raw;
@@ -143,7 +142,7 @@ int akku_read(struct akku_data *data)
     uint16_t bat_voltage_mv = (uint16_t)((val_mv * (R1 + R2)) / R2);
 
     data->voltage_mv = bat_voltage_mv;
-    data->percent = accu_percent(bat_voltage_mv);
+    data->percent = akku_percent(bat_voltage_mv);
 
     return 0;
 }

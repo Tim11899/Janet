@@ -8,7 +8,7 @@ LOG_MODULE_REGISTER(flash_cfg, LOG_LEVEL_INF);
 #define NVS_PARTITION_OFFSET PARTITION_OFFSET(NVS_PARTITION)
 
 #define DEVICE_CONFIG_ID 1
-#define CONFIG_MAGIC 0x4A414E45U // "JANE" - gueltige Konfigurationskennung
+#define CONFIG_MAGIC 0x4A414E45U // "JANE" - gültige Konfigurationskennung
 
 static struct nvs_fs fs;
 
@@ -42,7 +42,7 @@ int flash_init(void)
         return ret;
     }
 
-    LOG_INF("NVS Speicher erfolgreich eingebunden.");
+    LOG_DBG("NVS Speicher erfolgreich eingebunden.");
     return 0;
 }
 
@@ -58,7 +58,7 @@ void config_set_default(struct device_config *cfg)
 
     strncpy(cfg->device_name, "Janet01", DEVICE_NAME_MAX_LEN - 1);
 
-    /* Telefonnummern bleiben standardmaessig leer */
+    // Telefonnummern bleiben standardmäßig leer
     for (int i = 0; i < MAX_PHONE_NUMBERS; i++)
     {
         cfg->phone_numbers[i][0] = '\0';
@@ -66,19 +66,20 @@ void config_set_default(struct device_config *cfg)
 
     cfg->alarm_enabled = true;
 
-    /* Standard-Zeitplan: 12:00 und 18:00 Uhr */
+    // Standard-Zeitplan: 12:00
     cfg->schedule.count = 1;
     cfg->schedule.entries[0].hour = 12;
     cfg->schedule.entries[0].minute = 0;
 
-    /* Sensoren standardmaessig aktiviert */
+    // Sensoren standardmässig aktiviert
     cfg->shock_enabled = true;
     cfg->slope_enabled = true;
     cfg->hall_enabled = true;
     cfg->temp_enabled = true;
 
-    /* Standard-Schwellwerte */
-    cfg->shock_sensitivity = 2; /* 1 = niedrig, 2 = mittel, 3 = hoch */
+    // Standard-Schwellwerte
+    cfg->shock_sensitivity = 2; // 1 = niedrig, 2 = mittel, 3 = hoch
+    // Hier dann auch noch Akkuschwelle
 }
 
 int save_config(const struct device_config *cfg)
@@ -88,7 +89,7 @@ int save_config(const struct device_config *cfg)
         return -EINVAL;
     }
 
-    /* Lokale Kopie mit gueltigem Magic-Wert anlegen */
+    // Lokale Kopie mit gültigem Magic-Wert anlegen
     struct device_config copy = *cfg;
     copy.magic = CONFIG_MAGIC;
 
@@ -99,7 +100,7 @@ int save_config(const struct device_config *cfg)
         return ret;
     }
 
-    LOG_INF("Konfiguration erfolgreich im NVS-Flash gespeichert.");
+    LOG_DBG("Konfiguration erfolgreich im NVS-Flash gespeichert.");
     return 0;
 }
 
@@ -113,15 +114,16 @@ int load_config(struct device_config *cfg)
     int ret = nvs_read(&fs, DEVICE_CONFIG_ID, cfg, sizeof(struct device_config));
     if (ret != sizeof(struct device_config) || cfg->magic != CONFIG_MAGIC)
     {
-        LOG_WRN("Keine gueltige Konfiguration im Flash -> lade Werkseinstellungen.");
+        LOG_WRN("Keine gültige Konfiguration im Flash -> lade Werkseinstellungen.");
         config_set_default(cfg);
         return save_config(cfg);
     }
 
-    LOG_INF("Konfiguration erfolgreich aus NVS-Flash geladen.");
+    LOG_DBG("Konfiguration erfolgreich aus NVS-Flash geladen.");
     return 0;
 }
 
+// Wird warscheinlich noch deaktiviert. braucht man später nicht
 void print_config(const struct device_config *cfg)
 {
     if (cfg == NULL)
@@ -129,7 +131,7 @@ void print_config(const struct device_config *cfg)
         return;
     }
 
-    LOG_INF("========== GERAETE-KONFIGURATION ==========");
+    LOG_INF("========== GERÄTE-KONFIGURATION ==========");
     LOG_INF("Name         : %s", cfg->device_name);
 
     for (int i = 0; i < MAX_PHONE_NUMBERS; i++)
@@ -152,8 +154,8 @@ void print_config(const struct device_config *cfg)
             cfg->hall_enabled ? "AN" : "AUS",
             cfg->temp_enabled ? "AN" : "AUS");
     LOG_INF("Schwellwerte : Shock-Sens=%u", cfg->shock_sensitivity);
-
-    LOG_INF("Zeitplan (%u Eintraege):", cfg->schedule.count);
+    // Hier auch noch Akkuschwelle 
+    LOG_INF("Zeitplan (%u Einträge):", cfg->schedule.count);
     for (int i = 0; i < cfg->schedule.count && i < MAX_SCHEDULE_ENTRIES; i++)
     {
         LOG_INF("  [%d] %02u:%02u Uhr",
@@ -166,6 +168,6 @@ int reset_config(void)
 {
     struct device_config defaults;
     config_set_default(&defaults);
-    LOG_WRN("Konfiguration wird auf Werkseinstellungen zurueckgesetzt...");
+    LOG_WRN("Konfiguration wird auf Werkseinstellungen zurückgesetzt...");
     return save_config(&defaults);
 }

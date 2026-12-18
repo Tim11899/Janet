@@ -3,7 +3,6 @@
 #include "main.h"
 #include "temp.h"
 
-
 // bekommt die ausgelesenen Temperaturdaten und bildet einen Mittelwert
 int get_temp(double h_temp, double s_temp, double *avg_temp)
 {

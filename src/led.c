@@ -68,19 +68,19 @@ int led_off(enum led_id led)
 
     if (led == LED_RT)
     {
-        LOG_INF("LED rot aus");
+        LOG_DBG("LED rot aus");
         return gpio_pin_set_dt(&led_rt, OFF);
     }
 
     if (led == LED_GN)
     {
-        LOG_INF("LED gruen aus");
+        LOG_DBG("LED gruen aus");
         return gpio_pin_set_dt(&led_gn, OFF);
     }
 
     if (led == LED_ALL)
     {
-        LOG_INF("Alle LEDs aus");
+        LOG_DBG("Alle LEDs aus");
         gpio_pin_set_dt(&led_rt, OFF);
         return gpio_pin_set_dt(&led_gn, OFF);
     }
@@ -92,19 +92,19 @@ int led_on(enum led_id led)
 {
     if (led == LED_RT)
     {
-        LOG_INF("LED rot an");
+        LOG_DBG("LED rot an");
         return gpio_pin_set_dt(&led_rt, ON);
     }
 
     if (led == LED_GN)
     {
-        LOG_INF("LED gruen an");
+        LOG_DBG("LED gruen an");
         return gpio_pin_set_dt(&led_gn, ON);
     }
 
     if (led == LED_ALL)
     {
-        LOG_INF("Alle LEDs an");
+        LOG_DBG("Alle LEDs an");
         gpio_pin_set_dt(&led_rt, ON);
         return gpio_pin_set_dt(&led_gn, ON);
     }
@@ -135,8 +135,8 @@ int led_init()
     }
 
     k_work_init_delayable(&blink_timer, bink_handler);
-    LOG_INF("LED rot initialisiert (Pin: %d)", led_rt.pin);
-    LOG_INF("LED gruen initialisiert (Pin: %d)", led_gn.pin);
+    LOG_DBG("LED rot initialisiert (Pin: %d)", led_rt.pin);
+    LOG_DBG("LED gruen initialisiert (Pin: %d)", led_gn.pin);
 
     return 0;
 }

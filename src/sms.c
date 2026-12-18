@@ -14,22 +14,20 @@ LOG_MODULE_REGISTER(app_sms, LOG_LEVEL_INF);
 static int sms_handle = -1;
 static struct device_config *active_cfg = NULL;
 
-/* Merkt sich den per SET ATTACHED gesetzten Zustand (-1 = Standard/wie MAGNET) */
+// Merkt sich den per SET ATTACHED gesetzten Zustand (-1 = Standard/wie MAGNET)
 static int8_t attached_override = -1;
 
-/* Puffer fuer asynchrone Verarbeitung in der System-Workqueue */
+// Puffer für asynchrone Verarbeitung in der System-Workqüü
 static struct k_work sms_rx_work;
 static char rx_sender[PHONE_NUM_MAX_LEN];
 static char rx_payload[SMS_RX_BUF_SIZE];
 static bool rx_busy = false;
 
-/* Ausstehende Aktion fuer die State Machine in main.c */
+// Ausstehende Aktion für die State Machine in main.c
 static enum sms_action pending_action = SMS_ACT_NONE;
 static char pending_sender[PHONE_NUM_MAX_LEN];
 
-/* =========================================================================
- * Hilfsfunktionen fuer String-Bereinigung, Telefonnummern und Vergleich
- * ========================================================================= */
+// Hilfsfunktionen für String-Bereinigung, Telefonnummern und Vergleich
 static char *trim_whitespace(char *str)
 {
     while (*str && isspace((unsigned char)*str))
@@ -79,7 +77,7 @@ static bool starts_with_ignore_case(const char *str, const char *prefix)
 
 static bool parse_bool_val(const char *val, bool *out)
 {
-    if (equals_ignore_case(val, "ON") || equals_ignore_case(val, "1") || equals_ignore_case(val, "TRUE"))
+    if (equals_ignore_case(val, "ON") || equals_ignore_case(val, "1") || equals_ignore_case(val, "true"))
     {
         *out = true;
         return true;
@@ -92,11 +90,9 @@ static bool parse_bool_val(const char *val, bool *out)
     return false;
 }
 
-/* Bereinigt eine eingegebene Telefonnummer:
- * - Entfernt Leerzeichen, Bindestriche, Klammern und Schraegstriche
- * - Behaelt ein fuehrendes '+' bei
- * - Wandelt fuehrendes '00' in '+' um (z. B. 0049... -> +49...)
- */
+// Bereinigt eine eingegebene Telefonnummer:
+// Entfernt Leerzeichen, Bindestriche, Klammern und Schraegstriche * -Behaelt ein führendes '+' bei * -Wandelt führendes '00' in '+' um(z.B.0049...->+ 49...)
+
 static void sanitize_phone_number(const char *src, char *dst, size_t dst_size)
 {
     if (dst_size == 0)
@@ -119,7 +115,7 @@ static void sanitize_phone_number(const char *src, char *dst, size_t dst_size)
     }
     dst[j] = '\0';
 
-    /* 00... am Anfang in +... umwandeln */
+    // 00... am Anfang in +... umwandeln
     if (dst[0] == '0' && dst[1] == '0')
     {
         dst[0] = '+';
@@ -127,7 +123,7 @@ static void sanitize_phone_number(const char *src, char *dst, size_t dst_size)
     }
 }
 
-/* Extrahiert reine Ziffern ohne fuehrende '00' oder einzelne '0' fuer den Vergleich */
+// Extrahiert reine Ziffern ohne führende '00' oder einzelne '0' für den Vergleich
 static void normalize_phone_digits(const char *in, char *out, size_t out_size)
 {
     size_t j = 0;
@@ -150,7 +146,7 @@ static void normalize_phone_digits(const char *in, char *out, size_t out_size)
     }
 }
 
-/* Vergleicht zwei Telefonnummern tolerant (mit/ohne '+', '00' oder fuehrende '0') */
+// Vergleicht zwei Telefonnummern tolerant (mit/ohne '+', '00' oder führende '0')
 static bool phone_numbers_match(const char *a, const char *b)
 {
     char da[PHONE_NUM_MAX_LEN];
@@ -171,7 +167,7 @@ static bool phone_numbers_match(const char *a, const char *b)
         return true;
     }
 
-    /* Falls eine Nummer Landesvorwahl enthaelt (z. B. 49170...) und die andere nur 170... */
+    // Falls eine Nummer Landesvorwahl enthaelt (z. B. 49170...) und die andere nur 170...
     if (la > lb && lb >= 7 && strcmp(da + (la - lb), db) == 0)
     {
         return true;
@@ -184,9 +180,9 @@ static bool phone_numbers_match(const char *a, const char *b)
     return false;
 }
 
-/* Prueft, ob der Absender berechtigt ist.
- * Wenn noch keine Nummer gespeichert ist (z. B. beim ersten Start), darf jeder konfigurieren.
- */
+// Prüft, ob der Absender berechtigt ist.
+// Wenn noch keine Nummer gespeichert ist(z.B.beim ersten Start), darf jeder konfigurieren.
+
 static bool is_sender_authorized(const char *sender)
 {
     if (active_cfg == NULL)
@@ -210,9 +206,7 @@ static bool is_sender_authorized(const char *sender)
     return !any_number_set;
 }
 
-/* =========================================================================
- * Parser fuer einzelne Befehlszeilen
- * ========================================================================= */
+// Parser für einzelne Befehlszeilen
 static void handle_single_command(char *line, const char *sender, char *resp, size_t resp_size,
                                   bool *cfg_changed, bool *wake_main)
 {
@@ -222,7 +216,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
         return;
     }
 
-    /* --- Steuer- und Abfragebefehle (ohne '=') --- */
+    // --- Steuer- und Abfragebefehle (ohne '=') ---
     if (equals_ignore_case(cmd, "GET CONFIG"))
     {
         if (active_cfg == NULL)
@@ -259,9 +253,9 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
                  active_cfg->slope_enabled ? "ON" : "OFF",
                  active_cfg->shock_enabled ? "ON" : "OFF",
                  active_cfg->shock_sensitivity);
-        strncat(resp, buf, resp_size - strlen(resp) - 1);
+        strncat(resp, buf, resp_size - strlen(resp) - 1); // Hier dann auch Akku schwellwert
 
-        /* Alle 10 SLEEP-Slots mit Status (HH:MM oder OFF) ausgeben */
+        // Alle SLEEP-Slots mit Status (HH:MM oder OFF) ausgeben
         for (int i = 0; i < MAX_SCHEDULE_ENTRIES; i++)
         {
             char tbuf[24];
@@ -313,7 +307,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
         return;
     }
 
-    /* --- SET-Befehle (Format: SET <KEY> = <VALUE>) --- */
+    // --- SET-Befehle (Format: SET <KEY> = <VALUE>) ---
     if (!starts_with_ignore_case(cmd, "SET "))
     {
         strncat(resp, "ERR: UNKNOWN CMD\n", resp_size - strlen(resp) - 1);
@@ -346,7 +340,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
     }
     else if (equals_ignore_case(key, "TEL1") || equals_ignore_case(key, "TEL2") || equals_ignore_case(key, "TEL3"))
     {
-        int idx = key[3] - '1'; /* 0, 1 oder 2 */
+        int idx = key[3] - '1'; // 0, 1 oder 2
         if (equals_ignore_case(val, "OFF") || equals_ignore_case(val, "-"))
         {
             active_cfg->phone_numbers[idx][0] = '\0';
@@ -384,7 +378,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
     }
     else if (starts_with_ignore_case(key, "SLEEP") && isdigit((unsigned char)key[5]))
     {
-        int slot = atoi(key + 5) - 1; /* SLEEP1 -> Index 0 */
+        int slot = atoi(key + 5) - 1; // SLEEP1 -> Index 0
         if (slot < 0 || slot >= MAX_SCHEDULE_ENTRIES)
         {
             strncat(resp, "ERR: SLEEP SLOT\n", resp_size - strlen(resp) - 1);
@@ -393,7 +387,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
 
         if (equals_ignore_case(val, "OFF"))
         {
-            /* Ungueltige Stunde 255 markiert Slot als deaktiviert */
+            // Ungültige Stunde 255 markiert Slot als deaktiviert
             active_cfg->schedule.entries[slot].hour = 255;
             active_cfg->schedule.entries[slot].minute = 0;
             *cfg_changed = true;
@@ -404,7 +398,7 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
             int hh = -1, mm = -1;
             if (sscanf(val, "%d:%d", &hh, &mm) == 2 && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59)
             {
-                /* Neue Slots bis zum aktuellen Index sauber mit 255 vorinitialisieren */
+                // Neü Slots bis zum aktüllen Index sauber mit 255 vorinitialisieren
                 while (active_cfg->schedule.count <= slot)
                 {
                     active_cfg->schedule.entries[active_cfg->schedule.count].hour = 255;
@@ -514,11 +508,11 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
     {
         strncat(resp, "ERR: UNKNOWN KEY\n", resp_size - strlen(resp) - 1);
     }
+    // SET Akku schwellwert hinzufügen
 }
 
-/* =========================================================================
- * Workqueue-Handler zur sicheren Befehlsausfuehrung ausserhalb des Callbacks
- * ========================================================================= */
+// Workqueue - Handler zur sicheren Befehlsausführung ausserhalb des Callbacks
+
 static void sms_rx_work_handler(struct k_work *work)
 {
     ARG_UNUSED(work);
@@ -535,7 +529,7 @@ static void sms_rx_work_handler(struct k_work *work)
     bool cfg_changed = false;
     bool wake_main = false;
 
-    /* Mehrere Befehle pro SMS (durch Zeilenumbruch getrennt) unterstuetzen */
+    // Mehrere Befehle pro SMS (durch Zeilenumbruch getrennt) unterstützen
     char *saveptr = NULL;
     char *line = strtok_r(rx_payload, "\r\n", &saveptr);
     while (line != NULL)
@@ -556,17 +550,15 @@ static void sms_rx_work_handler(struct k_work *work)
 
     rx_busy = false;
 
-    /* Erst nach dem Speichern und Senden der Antwort-SMS main() aufwecken,
-     * damit ein direktes lte_lc_power_off() oder sys_reboot() die Antwort nicht abschneidet. */
+    // Erst nach dem Speichern und Senden der Antwort-SMS main() aufwecken,
+    // *damit ein direktes lte_lc_power_off() oder sys_reboot() die Antwort nicht abschneidet.
     if (wake_main)
     {
         trigger_system_wakeup();
     }
 }
 
-/* =========================================================================
- * SMS-Empfangs-Callback (Modem-Thread)
- * ========================================================================= */
+// *SMS - Empfangs - Callback(Modem - Thread)
 static void sms_callback(struct sms_data *const data, void *context)
 {
     ARG_UNUSED(context);
@@ -580,7 +572,7 @@ static void sms_callback(struct sms_data *const data, void *context)
     {
         struct sms_deliver_header *header = &data->header.deliver;
 
-        LOG_INF("Neue SMS von %s: %s", header->originating_address.address_str, data->payload);
+        LOG_DBG("Neue SMS von %s: %s", header->originating_address.address_str, data->payload);
 
         if (rx_busy)
         {
@@ -599,14 +591,13 @@ static void sms_callback(struct sms_data *const data, void *context)
     }
     else if (data->type == SMS_TYPE_STATUS_REPORT)
     {
-        LOG_INF("SMS-Statusbericht empfangen.");
+        LOG_DBG("SMS-Statusbericht empfangen.");
     }
 }
 
-/* =========================================================================
- * Oeffentliche API
- * ========================================================================= */
-int sms_module_init(void)
+// öffentliche API
+
+        int sms_module_init(void)
 {
     if (sms_handle >= 0)
     {
@@ -623,7 +614,7 @@ int sms_module_init(void)
         return sms_handle;
     }
 
-    LOG_INF("SMS-Modul erfolgreich initialisiert (Handle: %d).", sms_handle);
+    LOG_DBG("SMS-Modul erfolgreich initialisiert (Handle: %d).", sms_handle);
     return 0;
 }
 
@@ -644,7 +635,7 @@ int sms_send_message(const char *phone_number, const char *text)
         return -EINVAL;
     }
 
-    LOG_INF("Sende SMS an %s ...", phone_number);
+    LOG_DBG("Sende SMS an %s ...", phone_number);
 
     int ret = sms_send_text(phone_number, text);
     if (ret != 0)
@@ -653,7 +644,7 @@ int sms_send_message(const char *phone_number, const char *text)
         return ret;
     }
 
-    LOG_INF("SMS erfolgreich an %s gesendet.", phone_number);
+    LOG_DBG("SMS erfolgreich an %s gesendet.", phone_number);
     return 0;
 }
 
@@ -701,6 +692,6 @@ void sms_module_deinit(void)
     {
         sms_unregister_listener(sms_handle);
         sms_handle = -1;
-        LOG_INF("SMS-Listener abgemeldet.");
+        LOG_DBG("SMS-Listener abgemeldet.");
     }
 }

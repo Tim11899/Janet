@@ -55,4 +55,5 @@
   Technische Hochschule Mittelhessen  
   Campus Gießen  
   Fachbereich Elektro- und Informationstechnik
+* Dieses Dokument und das Logo wurden mithilfe von KI erstellt.
 

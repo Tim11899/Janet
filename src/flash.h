@@ -27,8 +27,10 @@ struct device_config
     bool hall_enabled;  // Magnetfeldsensor (Befestigung)
     bool temp_enabled;  // Temperaturueberwachung
 
-    // Schwellwerte & Sensitivitaet
+    // Schwellwerte & Sensitivität
     uint8_t shock_sensitivity; // 1 = niedrig, 2 = mittel, 3 = hoch
+    // Schwellwert Akku
+    
 };
 
 int flash_init();

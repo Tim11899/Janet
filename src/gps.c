@@ -64,7 +64,7 @@ static void gnss_event_handler(int event)
     }
     case NRF_MODEM_GNSS_EVT_UNBLOCKED:
     {
-        LOG_INF("GNSS-Empfang wieder freigegeben.");
+        LOG_DBG("GNSS-Empfang wieder freigegeben.");
         break;
     }
     default:
@@ -104,7 +104,7 @@ int gps_init(void)
         return ret;
     }
 
-    LOG_INF("GPS-Modul erfolgreich initialisiert.");
+    LOG_DBG("GPS-Modul erfolgreich initialisiert.");
 
     return 0;
 }
@@ -148,7 +148,7 @@ int get_location(struct gps_data *data)
         return ret;
     }
 
-    LOG_INF("Suche nach GPS-Fix gestartet...");
+    LOG_DBG("Suche nach GPS-Fix gestartet...");
 
     // Auf gültigen GPS-Fix warten oder auf Timeout
     ret = k_sem_take(&gnss_fix_sem, timeout); // Pausiert die Funktion solange bis der Handler zurückmeldet Fix gefunden oder Timeout
@@ -191,7 +191,7 @@ int get_location(struct gps_data *data)
     data->accuracy = last_pvt_data.accuracy;
     data->has_fix = true;
 
-    LOG_INF("Positionsdaten erfolgreich übernommen.");
+    LOG_DBG("Positionsdaten erfolgreich übernommen.");
 
     return 0;
 }

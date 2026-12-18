@@ -129,7 +129,7 @@ void time_init(void)
     sync_uptime_ms = 0;
     sync_unix_sec = 0;
     time_is_synchronized = false;
-    LOG_INF("Zeitmodul initialisiert (Wartet auf Synchronisation via GNSS/LTE).");
+    LOG_DBG("Zeitmodul initialisiert (Wartet auf Synchronisation via GNSS/LTE).");
 }
 
 void set_time_unix(int64_t unix_timestamp_sec)
@@ -138,7 +138,7 @@ void set_time_unix(int64_t unix_timestamp_sec)
     sync_uptime_ms = k_uptime_get();
     time_is_synchronized = true;
 
-    LOG_INF("Uhrzeit erfolgreich synchronisiert (Unix TS: %lld)", unix_timestamp_sec);
+    LOG_DBG("Uhrzeit erfolgreich synchronisiert (Unix TS: %lld)", unix_timestamp_sec);
 }
 
 void set_time_utc(uint16_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint8_t second)
@@ -197,12 +197,13 @@ int get_current_time(struct time_data *time_out)
     return 0;
 }
 
+// wird evtl deaktiviert weil nicht benötigt
 void print_current_time(void)
 {
     struct time_data now;
     if (get_current_time(&now) == 0)
     {
-        LOG_INF("Aktuelle Uhrzeit (%s): %02d.%02d.%04d %02d:%02d:%02d (UTC: %02d:%02d)",
+        LOG_DBG("Aktülle Uhrzeit (%s): %02d.%02d.%04d %02d:%02d:%02d (UTC: %02d:%02d)",
                 now.is_dst ? "MESZ/Sommerzeit" : "MEZ/Winterzeit",
                 now.day, now.month, now.year,
                 now.hour, now.minute, now.second,
@@ -243,7 +244,7 @@ int64_t calc_2_next_schedule(const struct schedule_config *sched)
         uint8_t h = sched->entries[i].hour;
         uint8_t m = sched->entries[i].minute;
 
-        /* Ungueltige / deaktivierte Slots (z. B. hour == 255) ueberspringen */
+        // Ungültige / deaktivierte Slots (z. B. hour == 255) überspringen 
         if (h > 23 || m > 59)
         {
             continue;
@@ -252,7 +253,7 @@ int64_t calc_2_next_schedule(const struct schedule_config *sched)
         int32_t target_sec = ((int32_t)h * 3600) + ((int32_t)m * 60);
         int32_t diff = target_sec - now_sec;
 
-        /* Liegt der Termin heute schon in der Vergangenheit, gilt er fuer morgen */
+        // Liegt der Termin heute schon in der Vergangenheit, gilt er für morgen 
         if (diff <= 0)
         {
             diff += 86400;

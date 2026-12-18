@@ -26,7 +26,5 @@
 */
 
 #pragma once
-#include "shock.h"
-#include "hall.h"
 
 int get_temp(double h_temp, double s_temp, double *avg_temp);

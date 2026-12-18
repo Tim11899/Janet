@@ -1,16 +1,14 @@
 #pragma once
 
-
-
-/* Vorwaertsdeklaration fuer Geraete-Konfiguration aus flash.h */
+// Vorwaertsdeklaration fuer Geraete-Konfiguration aus flash.h
 struct device_config;
 
-/* Aktionen, die von der main()-State-Machine ausgefuehrt werden muessen */
+// Aktionen, die von der main()-State-Machine ausgefuehrt werden muessen
 enum sms_action
 {
     SMS_ACT_NONE = 0,
-    SMS_ACT_START,  /* first_connect 10-Minuten-Timer vorzeitig beenden */
-    SMS_ACT_REBOOT  /* Systemneustart ausfuehren */
+    SMS_ACT_START, // first_connect 10-Minuten-Timer vorzeitig beenden
+    SMS_ACT_REBOOT // Systemneustart ausfuehren
 };
 
 int sms_module_init();
