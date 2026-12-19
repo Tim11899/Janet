@@ -29,7 +29,7 @@ struct device_config
 
     // Schwellwerte & Sensitivität
     uint8_t shock_sensitivity; // 1 = niedrig, 2 = mittel, 3 = hoch
-    // Schwellwert Akku
+    uint8_t accu_threshold;
     
 };
 

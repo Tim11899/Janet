@@ -10,12 +10,18 @@
 #include "time.h"
 #include "sms.h"
 #define MESSAGE_WINDOW_MS (60 * 1000) // 60 Sekunden Empfangsfenster für gepufferte SMS
+#define AKKU_INTERVAL K_HOURS(1)
 
 // Globale Zustandsvariablen
 static enum State state = boot;
 static enum WakeupReason wakeup_reason = none;
+static enum ThresholdReason threshold_reason = none_thr;
 static struct init_status hw_status;
 static struct device_config config;
+static struct k_work_delayable accu_periodic_work;
+static bool noch_im_sleep = false;
+static bool akku_warnung_raus = false;
+static struct akku_data akku = {0};
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_INF); // Für Logging in diesem Modul (main.c) registrieren
 
@@ -37,9 +43,36 @@ void main_set_wakeup_reason(enum WakeupReason reason)
         wakeup_reason = reason;
 }
 
+enum ThresholdReason main_get_threshold_reason()
+{
+        return threshold_reason;
+}
+
+void main_set_threshold_reason(enum ThresholdReason reason)
+{
+        threshold_reason = reason;
+}
+
 void main_set_state(enum State new_state)
 {
         state = new_state;
+}
+
+static void accu_periodic_handler(struct k_work *work)
+{
+        ARG_UNUSED(work);
+        akku_read(&akku);
+        if (akku.percent == config.accu_threshold)
+        {
+                main_set_wakeup_reason(threshold);
+                main_set_threshold_reason(akku_thr);
+                trigger_system_wakeup();
+        }
+
+        if (noch_im_sleep && !akku_warnung_raus)
+        {
+                k_work_reschedule(&accu_periodic_work, AKKU_INTERVAL);
+        }
 }
 
 // Hauptschleife
@@ -59,7 +92,11 @@ int main()
         LOG_INF(" ##  ##     #####  v  #####   ##    ###  ##            ###    ");
         LOG_INF(" ##  ##    ######     ######  ##     ##  ##            ###    ");
         LOG_INF("  ####    ######       ###### ##     ##  #########     ###    ");
+
         int ret = 0;
+
+        k_work_init_delayable(&accu_periodic_work, accu_periodic_handler);
+
         while (1)
         {
                 switch (state)
@@ -142,7 +179,6 @@ int main()
                         if (ret != 0)
                         {
                                 LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
-                                state = error;
                                 break;
                         }
                         LOG_DBG("LTE verbunden!");
@@ -177,7 +213,7 @@ int main()
                         {
                                 LOG_ERR("SMS-Modul konnte nicht gestartet werden!");
                                 hw_status.sms_ok = false;
-                                state = error;
+                                main_set_state(error);
                                 break;
                         }
                         hw_status.sms_ok = true;
@@ -223,7 +259,16 @@ int main()
 
                         char msg[240];
                         snprintf(msg, sizeof(msg),
-                                 "Hardware Information %s\nKnopf: %s\nLEDs: %s\nSpeicher: %s\nAkkusensor: %s\nMagnet-Sensor: %s\nNeigungssensor: %s\nErschuetterungssensor: %s\nGPS: %s\nSMS: %s",
+                                 "Hardware Information %s\n"
+                                 "Knopf: %s\n"
+                                 "LEDs: %s\n"
+                                 "Speicher: %s\n"
+                                 "Akkusensor: %s\n"
+                                 "Magnet-Sensor: %s\n"
+                                 "Neigungssensor: %s\n"
+                                 "Erschuetterungssensor: %s\n"
+                                 "GPS: %s\n"
+                                 "SMS: %s",
                                  config.device_name,
                                  hw_status.button_ok ? "OK" : "FEHLER",
                                  hw_status.led_ok ? "OK" : "FEHLER",
@@ -236,17 +281,6 @@ int main()
                                  hw_status.sms_ok ? "OK" : "FEHLER");
                         sms_send_to_all(msg);
 
-                        if (hw_status.shock_ok && hw_status.shock_int_ok)
-                        {
-                                shock_set_sensitivity(config.shock_sensitivity);
-                                shock_int_enable(config.shock_enabled);
-                                shock_set_power(config.shock_enabled || config.slope_enabled);
-                        }
-
-                        if (hw_status.hall_ok && hw_status.hall_int_ok)
-                        {
-                                hall_int_enable(config.hall_enabled);
-                        }
                         led_off(LED_ALL);
                         lte_lc_power_off();
                         main_set_state(sleep);
@@ -258,6 +292,30 @@ int main()
                         LOG_INF("Sleep case");
                         led_off(LED_ALL);
                         lte_lc_power_off();
+
+                        if (hw_status.shock_ok && hw_status.shock_int_ok)
+                        {
+                                shock_set_sensitivity(config.shock_sensitivity);
+                                shock_int_enable(config.shock_enabled);
+                                shock_set_power(config.shock_enabled || config.slope_enabled);
+                        }
+
+                        if (hw_status.hall_ok && hw_status.hall_int_ok)
+                        {
+                                hall_int_enable(config.hall_enabled);
+                        }
+
+                        if (config.alarm_enabled == false)
+                        {
+                                led_blink(LED_RT, 1000);
+                        }
+
+                        noch_im_sleep = true;
+                        if (!akku_warnung_raus)
+                        {
+                                k_work_reschedule(&accu_periodic_work, AKKU_INTERVAL);
+                        }
+
                         int64_t sleep_sec = calc_2_next_schedule(&config.schedule);
                         main_set_wakeup_reason(none);
                         k_sem_reset(&system_wakeup_sem);
@@ -274,12 +332,15 @@ int main()
                                 sem_ret = k_sem_take(&system_wakeup_sem, K_FOREVER);
                         }
 
-                        // 6. Aufwachgrund auswerten und nächsten State festlegen
+                        // Aufwachgrund auswerten und nächsten State festlegen
                         if (sem_ret == -EAGAIN)
                         {
                                 // Semaphor-Timeout abgelaufen -> geplanter Aufwachzeitpunkt erreicht
                                 main_set_wakeup_reason(scheduled);
                         }
+
+                        noch_im_sleep = false;
+                        k_work_cancel_delayable(&accu_periodic_work);
 
                         enum WakeupReason reason = main_get_wakeup_reason();
 
@@ -288,23 +349,23 @@ int main()
                         case scheduled:
                         case button_short:
                                 LOG_INF("Aufgewacht: Kurzer Tastendruck -> wechsle zu message");
-                                state = message;
+                                main_set_state(message);
                                 break;
 
                         case button_long:
                                 LOG_INF("Aufgewacht: Langer Tastendruck -> wechsle zu transport");
-                                state = transport;
+                                main_set_state(transport);
                                 break;
 
                         case threshold:
                                 LOG_WRN("Aufgewacht: Schwellwert überschritten -> wechsle zu alarm");
-                                state = alarm;
+                                main_set_state(alarm);
                                 break;
 
                         case none:
                         default:
                                 LOG_WRN("Unbekannter Aufwachgrund (%d) -> bleibe in sleep", reason);
-                                state = sleep;
+                                main_set_state(sleep);
                                 break;
                         }
 
@@ -359,8 +420,7 @@ int main()
                                 }
                         }
 
-                        // 3. Lokale Sensordaten gemäss (ggf. aktualisierter) Konfiguration erfassen
-                        struct akku_data akku = {0};
+                        // 3. Lokale Sensordaten gemäß (ggf. aktualisierter) Konfiguration erfassen
                         struct shock_data shock = {0};
                         struct hall_data hall = {0};
                         struct gps_data gps = {0};
@@ -480,6 +540,249 @@ int main()
                         lte_lc_power_off();
 
                         main_set_state(sleep);
+                        break;
+                }
+                case transport:
+                {
+                        LOG_INF("Transport Case");
+
+                        k_work_cancel_delayable(&accu_periodic_work);
+
+                        if (hw_status.shock_ok && hw_status.shock_int_ok)
+                        {
+                                shock_int_enable(false);
+                                shock_set_power(false);
+                        }
+
+                        if (hw_status.hall_ok && hw_status.hall_int_ok)
+                        {
+                                hall_int_enable(false);
+                        }
+
+                        led_off(LED_ALL);
+                        led_blink(LED_GN, 1000);
+
+                        int ret = lte_lc_connect();
+                        if (ret != 0)
+                        {
+                                LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
+                                main_set_state(error);
+                                break;
+                        }
+                        LOG_DBG("LTE verbunden!");
+
+                        led_off(LED_ALL);
+                        led_on(LED_GN);
+
+                        char msg[240];
+                        snprintf(msg, sizeof(msg),
+                                 "Das Geraet %s befindet sich nun im Transportmodus. "
+                                 "Um diesen zu Verlassen betaetigen Sie den Mode-Taster fuer 2 Sekunden. "
+                                 "In der zwischenzeit werden KEINE geplanten Nachrichten gesendet.",
+                                 config.device_name);
+                        sms_send_to_all(msg);
+                        k_msleep(1000);
+                        lte_lc_power_off();
+
+                        led_off(LED_ALL);
+                        led_blink(LED_RT, 1000);
+                        main_set_wakeup_reason(none);
+                        k_sem_reset(&system_wakeup_sem);
+
+                        while (main_get_wakeup_reason() != button_long)
+                        {
+                                k_sem_take(&system_wakeup_sem, K_FOREVER);
+
+                                if (main_get_wakeup_reason() != button_long)
+                                {
+                                        main_set_wakeup_reason(none);
+                                }
+                        }
+
+                        led_blink(LED_GN, 1000);
+
+                        ret = lte_lc_connect();
+                        if (ret != 0)
+                        {
+                                LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
+                                main_set_state(error);
+                                break;
+                        }
+                        LOG_DBG("LTE verbunden!");
+
+                        led_off(LED_GN);
+                        led_on(LED_GN);
+                        led_blink(LED_RT, 1000);
+
+                        snprintf(msg, sizeof(msg),
+                                 "Das Geraet %s befindet sich nun NICHT mehr im Transportmodus. Wechsle zum normalen Betrieb.",
+                                 config.device_name);
+                        sms_send_to_all(msg);
+                        k_msleep(1000);
+                        lte_lc_power_off();
+
+                        main_set_wakeup_reason(none);
+                        led_off(LED_ALL);
+                        main_set_state(sleep);
+                        break;
+                }
+                case alarm:
+                {
+                        if (config.alarm_enabled == false)
+                        {
+                                main_set_state(sleep);
+                                break;
+                        }
+                        else
+                        {
+
+                                enum ThresholdReason reason = main_get_threshold_reason();
+
+                                led_off(LED_ALL);
+                                led_blink(LED_GN, 1000);
+
+                                int ret = lte_lc_connect();
+                                if (ret != 0)
+                                {
+                                        LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
+                                        main_set_state(error);
+                                        break;
+                                }
+                                LOG_DBG("LTE verbunden!");
+
+                                led_off(LED_ALL);
+                                led_on(LED_GN);
+
+                                switch (reason)
+                                {
+                                case akku_thr:
+                                {
+                                        LOG_INF("Akku leer");
+
+                                        char msg[240];
+                                        snprintf(msg, sizeof(msg),
+                                                 "WARNUNG der Akku im Geraet %s ist bei %d Prozent. "
+                                                 "Bitte wechseln Sie den Akku zeitnah aus oder "
+                                                 "laden Sie das Geraet auf.",
+                                                 config.device_name,
+                                                 akku.percent);
+                                        sms_send_to_all(msg);
+                                        k_msleep(1000);
+                                        lte_lc_power_off();
+
+                                        led_off(LED_ALL);
+
+                                        akku_warnung_raus = true;
+                                        k_work_cancel_delayable(&accu_periodic_work);
+
+                                        main_set_wakeup_reason(none);
+                                        main_set_state(sleep);
+
+                                        break;
+                                }
+
+                                case hall_thr:
+                                {
+                                        LOG_INF("Hall Threshold");
+
+                                        char msg[240];
+                                        snprintf(msg, sizeof(msg),
+                                                 "WARNUNG das Geraet %s ist NICHT mehr magnetisch befestigt. ",
+                                                 config.device_name);
+                                        sms_send_to_all(msg);
+                                        k_msleep(1000);
+                                        lte_lc_power_off();
+
+                                        led_off(LED_ALL);
+
+                                        main_set_wakeup_reason(none);
+                                        main_set_state(sleep);
+                                        break;
+                                }
+
+                                case shock_thr:
+                                {
+                                        LOG_WRN("shock Threshold");
+
+                                        char msg[240];
+                                        snprintf(msg, sizeof(msg),
+                                                 "WARNUNG das Geraet %s hat eine Erschuetterung festgestellt ",
+                                                 config.device_name);
+                                        sms_send_to_all(msg);
+                                        k_msleep(1000);
+                                        lte_lc_power_off();
+
+                                        led_off(LED_ALL);
+
+                                        main_set_wakeup_reason(none);
+                                        main_set_state(sleep);
+                                        break;
+                                }
+
+                                case none_thr:
+                                default:
+                                        LOG_WRN("Unbekannter Aufwachgrund (%d) -> bleibe in sleep", reason);
+                                        main_set_state(sleep);
+                                        break;
+                                }
+                                main_set_threshold_reason(none_thr);
+
+                                break;
+                        }
+                }
+                case error:
+                {
+                        LOG_INF("Error Case");
+
+                        led_off(LED_ALL);
+                        led_blink(LED_GN, 1000);
+
+                        int ret = lte_lc_connect();
+                        if (ret != 0)
+                        {
+                                LOG_ERR("LTE-Verbindung fehlgeschlagen (%d)", ret);
+                                main_set_state(error);
+                                break;
+                        }
+                        LOG_DBG("LTE verbunden!");
+
+                        led_off(LED_ALL);
+                        led_on(LED_GN);
+
+                        char msg[240];
+                        snprintf(msg, sizeof(msg),
+                                 "KRITISCHER FEHLER im Geraet %s!"
+                                 "Eines der folgenden systemrelevanten Funktionen funktioniert nicht richtig\n"
+                                 "Akkusensor: %s\n"
+                                 "Speicher: %s\n"
+                                 "GPS: %s\n"
+                                 "SMS: %s",
+                                 config.device_name,
+                                 hw_status.akku_ok ? "OK" : "FEHLER",
+                                 hw_status.flash_ok ? "OK" : "FEHLER",
+                                 hw_status.gps_ok ? "OK" : "FEHLER",
+                                 hw_status.sms_ok ? "OK" : "FEHLER");
+
+                        LOG_ERR("KRITISCHER FEHLER im Geraet %s!"
+                                "Eines der folgenden systemrelevanten Funktionen funktioniert nicht richtig\n"
+                                "Akkusensor: %s\n"
+                                "Speicher: %s\n"
+                                "GPS: %s\n"
+                                "SMS: %s",
+                                config.device_name,
+                                hw_status.akku_ok ? "OK" : "FEHLER",
+                                hw_status.flash_ok ? "OK" : "FEHLER",
+                                hw_status.gps_ok ? "OK" : "FEHLER",
+                                hw_status.sms_ok ? "OK" : "FEHLER");
+                        sms_send_to_all(msg);
+                        k_msleep(1000);
+                        lte_lc_power_off();
+
+                        led_off(LED_ALL);
+
+                        led_blink(LED_ALL, 100);
+                        k_sem_reset(&system_wakeup_sem);
+                        k_sem_take(&system_wakeup_sem, K_FOREVER);
                         break;
                 }
                 default:

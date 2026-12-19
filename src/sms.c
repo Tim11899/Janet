@@ -241,7 +241,8 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
                  "ATTACHED=%s\n"
                  "SLOPE=%s\n"
                  "SHOCK=%s\n"
-                 "SHOCK_SENS=%u\n",
+                 "SHOCK_SENS=%u\n"
+                 "ACCU_THR =%u\n",
                  active_cfg->device_name[0] ? active_cfg->device_name : "-",
                  active_cfg->phone_numbers[0][0] ? active_cfg->phone_numbers[0] : "-",
                  active_cfg->phone_numbers[1][0] ? active_cfg->phone_numbers[1] : "-",
@@ -252,8 +253,9 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
                  attached_str,
                  active_cfg->slope_enabled ? "ON" : "OFF",
                  active_cfg->shock_enabled ? "ON" : "OFF",
-                 active_cfg->shock_sensitivity);
-        strncat(resp, buf, resp_size - strlen(resp) - 1); // Hier dann auch Akku schwellwert
+                 active_cfg->shock_sensitivity,
+                 active_cfg->accu_threshold);
+        strncat(resp, buf, resp_size - strlen(resp) - 1);
 
         // Alle SLEEP-Slots mit Status (HH:MM oder OFF) ausgeben
         for (int i = 0; i < MAX_SCHEDULE_ENTRIES; i++)
@@ -504,6 +506,20 @@ static void handle_single_command(char *line, const char *sender, char *resp, si
             strncat(resp, "ERR: SENS 1..3\n", resp_size - strlen(resp) - 1);
         }
     }
+    else if (equals_ignore_case(key, "ACCU_THR"))
+    {
+        int lvl = atoi(val);
+        if (lvl >= 10 && lvl <= 100 && lvl % 10 == 0)
+        {
+            active_cfg->accu_threshold = (uint8_t)lvl;
+            *cfg_changed = true;
+            strncat(resp, "OK: ACCU_THR\n", resp_size - strlen(resp) - 1);
+        }
+        else
+        {
+            strncat(resp, "ERR: THR 10..100 STEPSIZE: 10\n", resp_size - strlen(resp) - 1);
+        }
+    }
     else
     {
         strncat(resp, "ERR: UNKNOWN KEY\n", resp_size - strlen(resp) - 1);
@@ -597,7 +613,7 @@ static void sms_callback(struct sms_data *const data, void *context)
 
 // öffentliche API
 
-        int sms_module_init(void)
+int sms_module_init(void)
 {
     if (sms_handle >= 0)
     {

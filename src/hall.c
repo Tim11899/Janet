@@ -83,7 +83,8 @@ static void hall_isr(const struct device *dev, struct gpio_callback *cb, uint32_
     ARG_UNUSED(pins);
 
     LOG_WRN("Magnetische Haftung verloren! Hall-Interrupt ausgelöst.");
-    main_set_wakeup_reason(threshold); // evtl noch anpassen da noch nicht festgestellt werden kann welcher threshold passiert ist
+    main_set_wakeup_reason(threshold);
+    main_set_threshold_reason(hall_thr);
     trigger_system_wakeup();
 }
 

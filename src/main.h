@@ -36,19 +36,17 @@
 // #include <modem/location.h>
 // #include <nrf_modem_at.h>
 
-// 5. State Machine Enumeration
 enum State
 {
-    boot,          /* < Systemstart, HW-Init, SIM-Prüfung (Grün blinken 0,5 Hz) */
-    first_connect, /* < Erstverbindung nach Start: Konfig-SMS empfangen/speichern */
-    sleep,         /* < Deep-Sleep Ruhezustand (Modem aus, LEDs aus, Sensoren aktiv) */
-    alarm,         /* < Schwellwert überschritten: Sofortiges Aufwachen & Alarm-SMS */
-    transport,     /* < Transportmodus: Alarm deaktiviert (Rot blinken 0,5 Hz) */
-    message,       /* < Zeitfenster/Taster: Mobilfunk aktiv, SMS verarbeiten (Grün dauerhaft) */
-    error          /* < Hardware- oder SIM-Fehler (Rot dauerhaft) */
+    boot,          // < Systemstart, HW-Init, SIM-Prüfung (Grün blinken 0,5 Hz)
+    first_connect, // < Erstverbindung nach Start: Konfig-SMS empfangen/speichern
+    sleep,         // < Deep-Sleep Ruhezustand (Modem aus, LEDs aus, Sensoren aktiv)
+    alarm,         // < Schwellwert überschritten: Sofortiges Aufwachen & Alarm-SMS
+    transport,     // < Transportmodus: Alarm deaktiviert (Rot blinken 0,5 Hz)
+    message,       // < Zeitfenster/Taster: Mobilfunk aktiv, SMS verarbeiten (Grün dauerhaft)
+    error          // < Hardware- oder SIM-Fehler (Rot dauerhaft)
 };
 
-// 6. Aufwachen aus dem Deep-Sleep Modus
 enum WakeupReason
 {
     none,         // < Kein Aufwachgrund
@@ -56,6 +54,14 @@ enum WakeupReason
     button_short, // < Aufwachen durch kurzen Tastendruck
     button_long,  // < Aufwachen durch langen Tastendruck
     threshold     // < Aufwachen durch Schwellwertüberschreitung
+};
+
+enum ThresholdReason
+{
+    none_thr,  // Kein Grund
+    akku_thr,  // Akku leer
+    shock_thr, // Erschütterung erkannt
+    hall_thr   // nicht mehr befestigt
 };
 
 struct init_status
@@ -72,13 +78,17 @@ struct init_status
     bool sms_ok;
 };
 
-// 7. Global Function Prototypes
-enum State main_get_state(); // Gibt den aktuellen State zurück
+// Global Function Prototypes
+// enum State main_get_state(); // Gibt den aktuellen State zurück
 
 void main_set_state(enum State new_state); // Setzt den neuen State
 
 enum WakeupReason main_get_wakeup_reason(); // Gibt den Grund für das Aufwachen aus dem Deep-Sleep zurück
 
 void main_set_wakeup_reason(enum WakeupReason reason); // Setzt den Grund für das Aufwachen aus dem Deep-Sleep
+
+enum ThresholdReason main_get_threshold_reason(); // Gibt den Grund für des Thresholds zurück
+
+void main_set_threshold_reason(enum ThresholdReason reason); // Setzt den Grund für das Threshold
 
 void trigger_system_wakeup();

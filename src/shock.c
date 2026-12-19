@@ -63,7 +63,8 @@ static struct gpio_callback accel_cb_data;
 static void shock_isr(const struct device *dev, struct gpio_callback *cb, uint32_t pins)
 {
     LOG_WRN("Interrupt ausgelöst");
-    main_set_wakeup_reason(threshold); // Setze den Aufwachgrund auf "threshold" muss evtl noch angepasst werden
+    main_set_wakeup_reason(threshold); 
+    main_set_threshold_reason(shock_thr);
     trigger_system_wakeup();
 }
 

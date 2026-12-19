@@ -79,7 +79,7 @@ void config_set_default(struct device_config *cfg)
 
     // Standard-Schwellwerte
     cfg->shock_sensitivity = 2; // 1 = niedrig, 2 = mittel, 3 = hoch
-    // Hier dann auch noch Akkuschwelle
+    cfg->accu_threshold = 10;
 }
 
 int save_config(const struct device_config *cfg)
@@ -153,8 +153,8 @@ void print_config(const struct device_config *cfg)
             cfg->slope_enabled ? "AN" : "AUS",
             cfg->hall_enabled ? "AN" : "AUS",
             cfg->temp_enabled ? "AN" : "AUS");
-    LOG_INF("Schwellwerte : Shock-Sens=%u", cfg->shock_sensitivity);
-    // Hier auch noch Akkuschwelle 
+    LOG_INF("Schwellwerte : Shock-Sens=%u, Akku=%d", cfg->shock_sensitivity, cfg->accu_threshold);
+    // Hier auch noch Akkuschwelle
     LOG_INF("Zeitplan (%u Einträge):", cfg->schedule.count);
     for (int i = 0; i < cfg->schedule.count && i < MAX_SCHEDULE_ENTRIES; i++)
     {
